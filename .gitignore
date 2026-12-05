@@ -3,3 +3,7 @@ dist
 .DS_Store
 *.local
 .vite
+
+# Gaussian splats dropped in public/splats can be hundreds of megabytes.
+public/splats/*
+!public/splats/README.md

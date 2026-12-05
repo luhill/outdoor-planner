@@ -1,12 +1,40 @@
 import { useSyncExternalStore } from 'react'
+import { planeForNewPiece, projectToPlane, roofHeight, type SnapPlaneId } from './planes'
 import { BUILTIN_PRESETS, parseLayout, serializeLayout } from './presets'
+import { splatKind, type SplatKind } from './splats'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SavedItem, type UserPreset } from './types'
 
 const CURRENT_KEY = 'patio-planner-current'
 const PRESETS_KEY = 'patio-planner-user-presets'
+const SPLAT_KEY = 'patio-planner-splat-align'
 
 export type TransformMode = 'translate' | 'rotate'
 export type ViewMode = 'orbit' | 'walk' | 'top'
+
+export type SplatAlign = {
+  x: number
+  y: number
+  z: number
+  yawDeg: number
+  scale: number
+  flipUpright: boolean
+}
+
+export type SplatUpload = {
+  id: number
+  name: string
+  bytes: Uint8Array
+  kind: SplatKind
+}
+
+export const DEFAULT_SPLAT_ALIGN: SplatAlign = {
+  x: 0,
+  y: 0,
+  z: 0,
+  yawDeg: 0,
+  scale: 1,
+  flipUpright: false,
+}
 
 type State = {
   items: FurnitureItem[]
@@ -14,21 +42,30 @@ type State = {
   transformMode: TransformMode
   snap: boolean
   snapSize: number
-  showOverlay: boolean
-  overlayOpacity: number
+  showGround: boolean
+  showWall: boolean
+  showRoof: boolean
+  activePlane: SnapPlaneId
   showGrid: boolean
   hour: number
   view: ViewMode
   dragging: boolean
   userPresets: UserPreset[]
   status: string
+  splatAlign: SplatAlign
+  splatCatalog: string[]
+  splatFile: string | null
+  splatUpload: SplatUpload | null
+  splatLabel: string
 }
 
 const interaction = {
-  pending: null as null | { id: string; dx: number; dz: number; cx: number; cy: number },
-  meshDrag: null as null | { id: string; dx: number; dz: number },
+  pending: null as null | { id: string; dx: number; dy: number; dz: number; cx: number; cy: number },
+  meshDrag: null as null | { id: string; dx: number; dy: number; dz: number },
   gizmo: false,
 }
+
+let uploadSeq = 1
 
 let state: State = {
   items: loadCurrent(),
@@ -36,14 +73,21 @@ let state: State = {
   transformMode: 'translate',
   snap: true,
   snapSize: 0.25,
-  showOverlay: true,
-  overlayOpacity: 1,
+  showGround: true,
+  showWall: true,
+  showRoof: true,
+  activePlane: 'ground',
   showGrid: false,
   hour: 13,
   view: 'orbit',
   dragging: false,
   userPresets: loadPresets(),
   status: '',
+  splatAlign: loadAlign(),
+  splatCatalog: [],
+  splatFile: null,
+  splatUpload: null,
+  splatLabel: 'Looking for a splat…',
 }
 
 const listeners = new Set<() => void>()
@@ -80,8 +124,10 @@ export function toSaved(items: FurnitureItem[]): SavedItem[] {
   return items.map((item) => ({
     type: item.type,
     x: round(item.position[0]),
+    y: round(item.position[1]),
     z: round(item.position[2]),
     rotationDeg: round((item.rotationY * 180) / Math.PI),
+    plane: item.plane,
     modelName: item.modelName,
   }))
 }
@@ -90,16 +136,20 @@ function round(n: number) {
   return Math.round(n * 1000) / 1000
 }
 
-function clamp(n: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, n))
+function finite(value: unknown, fallback: number) {
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(n) ? n : fallback
 }
 
-function hydrate(saved: SavedItem, name?: string): FurnitureItem {
+function hydrate(saved: SavedItem): FurnitureItem {
+  const plane = saved.plane === 'wall' || saved.plane === 'roof' ? saved.plane : 'ground'
+  const raw: [number, number, number] = [saved.x, saved.y ?? 0, saved.z]
   return {
     id: uid(),
     type: saved.type,
-    name: saved.modelName || name || TYPE_LABEL[saved.type],
-    position: [saved.x, 0, saved.z],
+    name: saved.modelName || TYPE_LABEL[saved.type],
+    plane,
+    position: projectToPlane(plane, saved.type, raw),
     rotationY: (saved.rotationDeg * Math.PI) / 180,
     modelName: saved.modelName,
   }
@@ -116,6 +166,14 @@ function persistCurrent(items: FurnitureItem[]) {
 function persistPresets(presets: UserPreset[]) {
   try {
     localStorage.setItem(PRESETS_KEY, JSON.stringify(presets))
+  } catch {
+    /* ignore quota */
+  }
+}
+
+function persistAlign(align: SplatAlign) {
+  try {
+    localStorage.setItem(SPLAT_KEY, JSON.stringify(align))
   } catch {
     /* ignore quota */
   }
@@ -144,9 +202,34 @@ function loadPresets(): UserPreset[] {
   }
 }
 
+function loadAlign(): SplatAlign {
+  try {
+    const raw = localStorage.getItem(SPLAT_KEY)
+    if (!raw) return { ...DEFAULT_SPLAT_ALIGN }
+    const data = JSON.parse(raw) as Partial<SplatAlign>
+    const scale = finite(data.scale, 1)
+    return {
+      x: finite(data.x, 0),
+      y: finite(data.y, 0),
+      z: finite(data.z, 0),
+      yawDeg: finite(data.yawDeg, 0),
+      scale: Math.min(100, Math.max(0.01, scale)),
+      flipUpright: Boolean(data.flipUpright),
+    }
+  } catch {
+    return { ...DEFAULT_SPLAT_ALIGN }
+  }
+}
+
 function replaceItems(items: FurnitureItem[], status?: string) {
   set({ items, selectedId: null, ...(status !== undefined ? { status } : {}) })
   persistCurrent(items)
+}
+
+function emptySplatLabel(files: string[]) {
+  return files.length
+    ? `Showing public/splats/${files[0]}`
+    : 'No .ply or .splat in public/splats. Upload one, or drop a file in that folder and refresh.'
 }
 
 export function snapValue(value: number) {
@@ -165,8 +248,12 @@ export const actions = {
   setStatus(status: string) {
     set({ status })
   },
+  setSplatLabel(splatLabel: string) {
+    set({ splatLabel })
+  },
   select(id: string | null) {
-    set({ selectedId: id })
+    const item = id ? state.items.find((entry) => entry.id === id) : undefined
+    set({ selectedId: id, ...(item ? { activePlane: item.plane } : {}) })
   },
   setTransformMode(transformMode: TransformMode) {
     set({ transformMode })
@@ -177,11 +264,21 @@ export const actions = {
   setSnapSize(snapSize: number) {
     set({ snapSize })
   },
-  setOverlay(showOverlay: boolean) {
-    set({ showOverlay })
+  setActivePlane(activePlane: SnapPlaneId) {
+    const selected = state.items.find((item) => item.id === state.selectedId)
+    if (!selected) {
+      set({ activePlane })
+      return
+    }
+    const position = projectToPlane(activePlane, selected.type, selected.position)
+    const items = state.items.map((item) => (item.id === selected.id ? { ...item, plane: activePlane, position } : item))
+    set({ activePlane, items, status: `${selected.name} on the ${activePlane} plane` })
+    persistCurrent(items)
   },
-  setOverlayOpacity(overlayOpacity: number) {
-    set({ overlayOpacity })
+  setGuide(plane: SnapPlaneId, visible: boolean) {
+    if (plane === 'ground') set({ showGround: visible })
+    else if (plane === 'wall') set({ showWall: visible })
+    else set({ showRoof: visible })
   },
   setGrid(showGrid: boolean) {
     set({ showGrid })
@@ -200,29 +297,42 @@ export const actions = {
     set({ dragging })
   },
   spawn(type: FurnitureType, extra?: { modelUrl?: string; modelName?: string }) {
+    const plane = planeForNewPiece(type, state.activePlane)
     const n = state.items.length
+    const x = 2 + (n % 5) * 2.8
+    const z = plane === 'wall' ? 0 : 1.6 + Math.floor(n / 5) * 1.4
+    const y = plane === 'wall' ? (type === 'light' ? 1.7 : type === 'fan' ? 2.5 : 0) : plane === 'roof' ? roofHeight(z) : 0
     const item: FurnitureItem = {
       id: uid(),
       type,
       name: extra?.modelName || TYPE_LABEL[type],
-      position: [3.2 + (n % 4) * 2.4, 0, 2.2 + Math.floor(n / 4) * 1.4],
+      plane,
+      position: projectToPlane(plane, type, [x, y, z]),
       rotationY: 0,
       modelUrl: extra?.modelUrl,
       modelName: extra?.modelName,
     }
     const items = [...state.items, item]
-    set({ items, selectedId: item.id, status: `Added ${item.name}` })
+    set({ items, selectedId: item.id, activePlane: plane, status: `Added ${item.name} on the ${plane}` })
     persistCurrent(items)
   },
-  updateItem(id: string, patch: Partial<Pick<FurnitureItem, 'position' | 'rotationY'>>) {
+  updateItem(
+    id: string,
+    patch: Partial<Pick<FurnitureItem, 'position' | 'rotationY' | 'plane'>>,
+    options?: { prefer?: 'y' | 'z' },
+  ) {
+    let activePlane = state.activePlane
     const items = state.items.map((item) => {
       if (item.id !== id) return item
-      const position: [number, number, number] = patch.position
-        ? [clamp(patch.position[0], -4, 24), 0, clamp(patch.position[2], 0, 20)]
-        : item.position
-      return { ...item, ...patch, position }
+      const plane = patch.plane ?? item.plane
+      if (patch.position || patch.plane) {
+        const position = projectToPlane(plane, item.type, patch.position ?? item.position, { prefer: options?.prefer })
+        if (state.selectedId === id) activePlane = plane
+        return { ...item, ...patch, plane, position }
+      }
+      return { ...item, ...patch }
     })
-    set({ items })
+    set({ items, activePlane })
     persistCurrent(items)
   },
   remove(id: string) {
@@ -288,6 +398,63 @@ export const actions = {
   importJson(text: string) {
     const parsed = parseLayout(JSON.parse(text))
     actions.loadSaved(parsed.items, parsed.name)
+  },
+  setSplatCatalog(files: string[]) {
+    const known = files.filter((name) => splatKind(name))
+    const splatFile = state.splatFile && known.includes(state.splatFile) ? state.splatFile : known[0] ?? null
+    const showingUpload = state.splatUpload != null
+    set({
+      splatCatalog: known,
+      splatFile,
+      splatLabel: showingUpload ? `Showing upload ${state.splatUpload?.name}` : emptySplatLabel(splatFile ? [splatFile] : []),
+    })
+  },
+  chooseSplatFile(name: string) {
+    if (!state.splatCatalog.includes(name)) return
+    set({
+      splatFile: name,
+      splatUpload: null,
+      splatLabel: `Showing public/splats/${name}`,
+      status: `Loading ${name}`,
+    })
+  },
+  loadSplatFile(file: File) {
+    const kind = splatKind(file.name)
+    if (!kind) {
+      set({ status: 'Use a .ply or .splat file' })
+      return
+    }
+    void file.arrayBuffer().then((buffer) => {
+      const splatUpload: SplatUpload = { id: uploadSeq++, name: file.name, bytes: new Uint8Array(buffer), kind }
+      set({
+        splatUpload,
+        splatLabel: `Loading ${file.name}`,
+        status: `Loading ${file.name}`,
+      })
+    })
+  },
+  clearSplatUpload() {
+    const splatFile = state.splatFile
+    set({
+      splatUpload: null,
+      splatLabel: emptySplatLabel(splatFile ? [splatFile] : state.splatCatalog),
+      status: splatFile ? `Showing public/splats/${splatFile}` : 'Cleared the uploaded splat',
+    })
+  },
+  setSplatAlign(patch: Partial<SplatAlign>) {
+    const splatAlign = { ...state.splatAlign, ...patch }
+    if (patch.scale != null) splatAlign.scale = Math.min(100, Math.max(0.01, patch.scale))
+    set({ splatAlign })
+    persistAlign(splatAlign)
+  },
+  saveSplatAlign() {
+    persistAlign(state.splatAlign)
+    set({ status: 'Alignment saved in this browser' })
+  },
+  resetSplatAlign() {
+    const splatAlign = { ...DEFAULT_SPLAT_ALIGN }
+    set({ splatAlign, status: 'Alignment reset' })
+    persistAlign(splatAlign)
   },
 }
 
