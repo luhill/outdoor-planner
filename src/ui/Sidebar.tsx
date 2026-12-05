@@ -1,10 +1,16 @@
 import { useRef, useState } from 'react'
 import { formatHour, sunAngles } from '../calib'
+import { roofHeight } from '../planes'
 import { BUILTIN_PRESETS } from '../presets'
 import { actions, exportApi, usePlanner } from '../store'
-import { TYPE_LABEL, type FurnitureType } from '../types'
+import { TYPE_LABEL, type FurnitureType, type SnapPlaneId } from '../types'
 
-const CATALOG: FurnitureType[] = ['dining', 'lounge', 'kitchen', 'planter', 'firepit']
+const CATALOG: FurnitureType[] = ['dining', 'lounge', 'kitchen', 'cabinet', 'planter', 'firepit', 'fan', 'light']
+const PLANES: { id: SnapPlaneId; label: string }[] = [
+  { id: 'ground', label: 'Ground' },
+  { id: 'wall', label: 'Wall' },
+  { id: 'roof', label: 'Roof' },
+]
 
 export function Sidebar() {
   const items = usePlanner((s) => s.items)
@@ -12,9 +18,16 @@ export function Sidebar() {
   const mode = usePlanner((s) => s.transformMode)
   const snap = usePlanner((s) => s.snap)
   const snapSize = usePlanner((s) => s.snapSize)
-  const showOverlay = usePlanner((s) => s.showOverlay)
-  const overlayOpacity = usePlanner((s) => s.overlayOpacity)
+  const activePlane = usePlanner((s) => s.activePlane)
+  const showGround = usePlanner((s) => s.showGround)
+  const showWall = usePlanner((s) => s.showWall)
+  const showRoof = usePlanner((s) => s.showRoof)
   const showGrid = usePlanner((s) => s.showGrid)
+  const splatAlign = usePlanner((s) => s.splatAlign)
+  const splatCatalog = usePlanner((s) => s.splatCatalog)
+  const splatFile = usePlanner((s) => s.splatFile)
+  const splatUpload = usePlanner((s) => s.splatUpload)
+  const splatLabel = usePlanner((s) => s.splatLabel)
   const hour = usePlanner((s) => s.hour)
   const view = usePlanner((s) => s.view)
   const presets = usePlanner((s) => s.userPresets)
@@ -22,6 +35,7 @@ export function Sidebar() {
   const [presetName, setPresetName] = useState('My layout')
   const glbInput = useRef<HTMLInputElement>(null)
   const jsonInput = useRef<HTMLInputElement>(null)
+  const splatInput = useRef<HTMLInputElement>(null)
   const selected = items.find((item) => item.id === selectedId) ?? null
   const sun = sunAngles(hour)
 
@@ -30,39 +44,122 @@ export function Sidebar() {
       <header className="brand">
         <p className="eyebrow">Outdoor planner</p>
         <h1>Patio</h1>
-        <p className="lede">Flyover pergola, 16.7 × 5.0 m, 5° up toward the yard. 1 square = 1 m.</p>
+        <p className="lede">Flyover pergola, 16.7 × 5.0 m, 5° up toward the yard. 1 unit is 1 m.</p>
       </header>
 
       <section>
-        <h2>Ground</h2>
+        <h2>Gaussian splat</h2>
+        <p className="note splat-name" data-testid="splat-label">
+          {splatLabel}
+        </p>
+        <button type="button" className="wide" data-testid="splat-upload" onClick={() => splatInput.current?.click()}>
+          Load splat
+        </button>
+        <input
+          ref={splatInput}
+          data-testid="splat-file"
+          type="file"
+          accept=".ply,.splat"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (!file) return
+            actions.loadSplatFile(file)
+          }}
+        />
+        {splatCatalog.length > 0 && (
+          <label className="field">
+            Folder
+            <select data-testid="splat-folder" value={splatUpload ? '' : splatFile ?? ''} onChange={(e) => actions.chooseSplatFile(e.target.value)}>
+              {splatUpload && <option value="">Upload in use</option>}
+              {splatCatalog.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {splatUpload && (
+          <button type="button" className="ghost" onClick={() => actions.clearSplatUpload()}>
+            Clear upload
+          </button>
+        )}
+        <p className="note">Drop a .ply or .splat in public/splats and refresh, or load one here. Spark draws both formats. Alignment is saved in this browser.</p>
+        <div className="grid3">
+          <label className="field">
+            X
+            <input data-testid="align-x" type="number" step={0.1} value={roundInput(splatAlign.x)} onChange={(e) => actions.setSplatAlign({ x: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            Y
+            <input data-testid="align-y" type="number" step={0.1} value={roundInput(splatAlign.y)} onChange={(e) => actions.setSplatAlign({ y: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            Z
+            <input data-testid="align-z" type="number" step={0.1} value={roundInput(splatAlign.z)} onChange={(e) => actions.setSplatAlign({ z: Number(e.target.value) })} />
+          </label>
+        </div>
+        <div className="grid2">
+          <label className="field">
+            Yaw (°)
+            <input data-testid="align-yaw" type="number" step={1} value={roundInput(splatAlign.yawDeg)} onChange={(e) => actions.setSplatAlign({ yawDeg: Number(e.target.value) })} />
+          </label>
+          <label className="field">
+            Scale
+            <input data-testid="align-scale" type="number" min={0.05} max={20} step={0.05} value={roundInput(splatAlign.scale)} onChange={(e) => actions.setSplatAlign({ scale: Number(e.target.value) })} />
+          </label>
+        </div>
         <label className="check">
-          <input type="checkbox" checked={showOverlay} onChange={(e) => actions.setOverlay(e.target.checked)} />
-          Satellite overlay
+          <input data-testid="align-flip" type="checkbox" checked={splatAlign.flipUpright} onChange={(e) => actions.setSplatAlign({ flipUpright: e.target.checked })} />
+          Flip upright
         </label>
-        <label className="field">
-          Overlay opacity
-          <input
-            type="range"
-            min={0.25}
-            max={1}
-            step={0.05}
-            value={overlayOpacity}
-            onChange={(e) => actions.setOverlayOpacity(Number(e.target.value))}
-            disabled={!showOverlay}
-          />
+        <div className="row">
+          <button type="button" data-testid="save-align" onClick={() => actions.saveSplatAlign()}>
+            Save alignment
+          </button>
+          <button type="button" onClick={() => actions.resetSplatAlign()}>
+            Reset
+          </button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Snap planes</h2>
+        <div className="row">
+          {PLANES.map((plane) => (
+            <button key={plane.id} type="button" data-testid={`plane-${plane.id}`} className={activePlane === plane.id ? 'on' : ''} onClick={() => actions.setActivePlane(plane.id)}>
+              {plane.label}
+            </button>
+          ))}
+        </div>
+        <label className="check">
+          <input data-testid="guide-ground" type="checkbox" checked={showGround} onChange={(e) => actions.setGuide('ground', e.target.checked)} />
+          Ground guide · 16.7 × 5.0 m
         </label>
-        <p className="note">The white rectangle in the photo is the demolished cover, about 2.9 m deep. The 3D roof is the new 5 m flyover.</p>
+        <label className="check">
+          <input data-testid="guide-wall" type="checkbox" checked={showWall} onChange={(e) => actions.setGuide('wall', e.target.checked)} />
+          Wall guide
+        </label>
+        <label className="check">
+          <input data-testid="guide-roof" type="checkbox" checked={showRoof} onChange={(e) => actions.setGuide('roof', e.target.checked)} />
+          Roof guide · 5°
+        </label>
         <label className="check">
           <input type="checkbox" checked={showGrid} onChange={(e) => actions.setGrid(e.target.checked)} />
           1 m grid
         </label>
+        <p className="note">
+          Soffit is {roofHeight(0).toFixed(2)} m at the wall and {roofHeight(5).toFixed(2)} m at the outer edge. Fans and lights hang from the roof. Cabinets sit on the ground or against the wall. A selected piece follows the plane you pick.
+        </p>
       </section>
 
       <section>
         <h2>Furniture</h2>
         <div className="catalog">
           {CATALOG.map((type) => (
-            <button key={type} type="button" onClick={() => actions.spawn(type)}>
+            <button key={type} type="button" data-testid={`spawn-${type}`} onClick={() => actions.spawn(type)}>
               {TYPE_LABEL[type]}
             </button>
           ))}
@@ -102,7 +199,7 @@ export function Sidebar() {
             <option value={0.5}>0.50 m</option>
           </select>
         </label>
-        <p className="note">Drag a piece on the ground, or use the arrows. Rotation is around vertical only. Rotation snap is 15°.</p>
+        <p className="note">Drag a piece, or use the arrows. Ground moves on X/Z. Wall moves on X/Y. Roof moves on X/Z, and Y slides along the slope. Rotation is around vertical only, in 15° steps when snap is on.</p>
       </section>
 
       <section>
@@ -114,7 +211,7 @@ export function Sidebar() {
               <button type="button" className={item.id === selectedId ? 'on' : ''} onClick={() => actions.select(item.id)}>
                 <strong>{item.name}</strong>
                 <span>
-                  {item.position[0].toFixed(2)}, {item.position[2].toFixed(2)} m
+                  {item.position[0].toFixed(2)}, {item.position[1].toFixed(2)}, {item.position[2].toFixed(2)} m · {item.plane}
                 </span>
               </button>
             </li>
@@ -125,25 +222,45 @@ export function Sidebar() {
             <label className="field">
               X along the wall
               <input
+                data-testid="selected-x"
                 type="number"
                 step={0.1}
                 value={roundInput(selected.position[0])}
                 onChange={(e) =>
                   actions.updateItem(selected.id, {
-                    position: [Number(e.target.value), 0, selected.position[2]],
+                    position: [Number(e.target.value), selected.position[1], selected.position[2]],
                   })
+                }
+              />
+            </label>
+            <label className="field">
+              Y height
+              <input
+                data-testid="selected-y"
+                type="number"
+                step={0.1}
+                disabled={selected.plane === 'ground'}
+                value={roundInput(selected.position[1])}
+                onChange={(e) =>
+                  actions.updateItem(
+                    selected.id,
+                    { position: [selected.position[0], Number(e.target.value), selected.position[2]] },
+                    { prefer: 'y' },
+                  )
                 }
               />
             </label>
             <label className="field">
               Z out from the wall
               <input
+                data-testid="selected-z"
                 type="number"
                 step={0.1}
+                disabled={selected.plane === 'wall'}
                 value={roundInput(selected.position[2])}
                 onChange={(e) =>
                   actions.updateItem(selected.id, {
-                    position: [selected.position[0], 0, Number(e.target.value)],
+                    position: [selected.position[0], selected.position[1], Number(e.target.value)],
                   })
                 }
               />
@@ -250,7 +367,7 @@ export function Sidebar() {
         <button type="button" className="export" onClick={() => exportApi.run?.() ?? actions.setStatus('Scene is still starting')}>
           Export Scene (.GLB)
         </button>
-        <p className="note">Exports the pergola and the furniture. The house and satellite stay in the planner.</p>
+        <p className="note">Exports the pergola and the furniture. The house and the splat stay in the planner.</p>
         {status && <p className="status">{status}</p>}
       </section>
     </aside>

@@ -110,6 +110,12 @@ button span { display: block; color: #6a645c; font-size: 12px; }
 .row { display: flex; gap: 6px; margin-top: 8px; }
 .row button { flex: 1; text-align: center; }
 
+.grid2, .grid3 { display: grid; gap: 6px; margin-top: 8px; }
+.grid2 { grid-template-columns: 1fr 1fr; }
+.grid3 { grid-template-columns: 1fr 1fr 1fr; }
+.grid2 .field, .grid3 .field { margin-top: 0; }
+.splat-name { word-break: break-word; }
+
 .check, .field {
   display: flex;
   gap: 8px;

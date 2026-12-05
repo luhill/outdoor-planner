@@ -1,4 +1,4 @@
-import type { LayoutFile, SavedItem } from './types'
+import type { LayoutFile, SavedItem, SnapPlaneId } from './types'
 
 /** Suggested layouts for the 16.7 m × 5 m entertaining area. Metres, degrees. */
 export const BUILTIN_PRESETS: { id: string; name: string; blurb: string; items: SavedItem[] }[] = [
@@ -52,7 +52,7 @@ export function parseLayout(data: unknown): { name: string; items: SavedItem[] }
   return { name, items }
 }
 
-const TYPES = new Set(['dining', 'lounge', 'kitchen', 'planter', 'firepit', 'custom'])
+const TYPES = new Set(['dining', 'lounge', 'kitchen', 'planter', 'firepit', 'cabinet', 'fan', 'light', 'custom'])
 
 function coerceItem(entry: unknown, index: number): SavedItem {
   if (!entry || typeof entry !== 'object') throw new Error(`Item ${index + 1} is not an object`)
@@ -66,7 +66,9 @@ function coerceItem(entry: unknown, index: number): SavedItem {
     `item ${index + 1} rotation`,
   )
   const modelName = typeof e.modelName === 'string' ? e.modelName : undefined
-  return { type: type as SavedItem['type'], x, z, rotationDeg, modelName }
+  const y = e.y === undefined || e.y === null ? undefined : num(e.y, `item ${index + 1} y`)
+  const plane = e.plane === 'ground' || e.plane === 'wall' || e.plane === 'roof' ? (e.plane as SnapPlaneId) : undefined
+  return { type: type as SavedItem['type'], x, y, z, rotationDeg, plane, modelName }
 }
 
 function num(value: unknown, label: string) {

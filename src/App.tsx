@@ -5,12 +5,30 @@ import { formatHour, sunAngles } from './calib'
 import { Experience } from './scene/Experience'
 import { actions, getState, usePlanner } from './store'
 import { Sidebar } from './ui/Sidebar'
+import { splatKind } from './splats'
 
 export function App() {
   const hour = usePlanner((s) => s.hour)
   const view = usePlanner((s) => s.view)
-  const showOverlay = usePlanner((s) => s.showOverlay)
+  const activePlane = usePlanner((s) => s.activePlane)
   const sun = sunAngles(hour)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/splats/index.json')
+      .then((res) => (res.ok ? res.json() : { files: [] }))
+      .then((data: { files?: unknown }) => {
+        if (cancelled) return
+        const files = Array.isArray(data.files) ? data.files.filter((name): name is string => typeof name === 'string' && splatKind(name) != null) : []
+        actions.setSplatCatalog(files)
+      })
+      .catch(() => {
+        if (!cancelled) actions.setSplatCatalog([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -49,7 +67,8 @@ export function App() {
           <strong>16.7 m × 5.0 m · 5° flyover</strong>
           <span>
             {formatHour(hour)} · elev {sun.elevDeg.toFixed(0)}° · {view === 'orbit' ? 'Orbit' : view === 'walk' ? 'Walk, eye 1.7 m' : 'Top'}
-            {showOverlay ? ' · overlay on' : ' · overlay off'}
+            {' · snap '}
+            {activePlane}
           </span>
         </div>
         {view === 'walk' && <div className="hint">Click to look · WASD or arrows to move · Esc releases the mouse</div>}

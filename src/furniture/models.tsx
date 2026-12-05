@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { useEffect, useRef, useState } from 'react'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as THREE from 'three'
-import type { FurnitureType } from '../types'
+import type { FurnitureType, SnapPlaneId } from '../types'
 
 const wood = new THREE.MeshStandardMaterial({ color: '#a56b43', roughness: 0.68, metalness: 0.02 })
 const woodDark = new THREE.MeshStandardMaterial({ color: '#6a4630', roughness: 0.62, metalness: 0.04 })
@@ -154,6 +155,114 @@ function FirePit() {
   )
 }
 
+function Fan({ plane }: { plane: SnapPlaneId }) {
+  const blades = useRef<THREE.Group>(null)
+  useFrame((_, dt) => {
+    if (blades.current) blades.current.rotation.y += dt * 2
+  })
+  const lift = plane === 'ground' ? 0.55 : 0
+  return (
+    <group position={[0, lift, 0]} name="Fan">
+      <mesh position={[0, -0.01, 0]} castShadow material={charcoal}>
+        <cylinderGeometry args={[0.09, 0.09, 0.02, 16]} />
+      </mesh>
+      <mesh position={[0, -0.16, 0]} castShadow material={charcoal}>
+        <cylinderGeometry args={[0.025, 0.025, 0.28, 8]} />
+      </mesh>
+      <mesh position={[0, -0.32, 0]} castShadow material={aluminum}>
+        <cylinderGeometry args={[0.12, 0.12, 0.08, 20]} />
+      </mesh>
+      <group ref={blades} position={[0, -0.3, 0]}>
+        {[0, 1, 2].map((i) => (
+          <group key={i} rotation={[0, (i * Math.PI * 2) / 3, 0]}>
+            <mesh position={[0.34, 0, 0]} castShadow material={wood}>
+              <boxGeometry args={[0.62, 0.018, 0.12]} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+    </group>
+  )
+}
+
+function StorageCabinet() {
+  return (
+    <group name="Cabinet">
+      <Box args={[0.9, 0.92, 0.46]} position={[0, 0.46, 0]} material={cabinet} />
+      <Box args={[0.94, 0.035, 0.5]} position={[0, 0.935, 0]} material={steel} />
+      <Box args={[0.012, 0.72, 0.012]} position={[0, 0.46, 0.24]} material={aluminum} />
+      <Box args={[0.08, 0.025, 0.02]} position={[0.28, 0.5, 0.24]} material={aluminum} />
+      <Box args={[0.08, 0.025, 0.02]} position={[-0.28, 0.5, 0.24]} material={aluminum} />
+    </group>
+  )
+}
+
+const bulb = new THREE.MeshStandardMaterial({ color: '#fff4d2', emissive: '#ffb45a', emissiveIntensity: 1.3, roughness: 0.4 })
+const shade = new THREE.MeshStandardMaterial({ color: '#c6b59a', roughness: 0.92, side: THREE.DoubleSide })
+
+function Pendant() {
+  return (
+    <group name="Pendant">
+      <mesh position={[0, -0.01, 0]} castShadow material={charcoal}>
+        <cylinderGeometry args={[0.07, 0.07, 0.02, 16]} />
+      </mesh>
+      <mesh position={[0, -0.28, 0]} material={charcoal}>
+        <cylinderGeometry args={[0.008, 0.008, 0.5, 6]} />
+      </mesh>
+      <mesh position={[0, -0.56, 0]} castShadow material={shade}>
+        <cylinderGeometry args={[0.12, 0.07, 0.14, 16, 1, true]} />
+      </mesh>
+      <mesh position={[0, -0.58, 0]} material={bulb}>
+        <sphereGeometry args={[0.045, 12, 10]} />
+      </mesh>
+      <pointLight position={[0, -0.58, 0]} intensity={10} distance={6} decay={2} color="#ffd7a8" />
+    </group>
+  )
+}
+
+function Sconce() {
+  return (
+    <group name="Sconce">
+      <mesh position={[0, 0, 0.012]} castShadow material={charcoal}>
+        <boxGeometry args={[0.12, 0.2, 0.024]} />
+      </mesh>
+      <mesh position={[0, -0.02, 0.1]} castShadow material={charcoal}>
+        <boxGeometry args={[0.03, 0.03, 0.16]} />
+      </mesh>
+      <mesh position={[0, -0.08, 0.18]} rotation={[0.5, 0, 0]} castShadow material={fabric}>
+        <cylinderGeometry args={[0.07, 0.09, 0.12, 16]} />
+      </mesh>
+      <mesh position={[0, -0.1, 0.2]} material={bulb}>
+        <sphereGeometry args={[0.035, 10, 8]} />
+      </mesh>
+      <pointLight position={[0, -0.1, 0.24]} intensity={8} distance={5} decay={2} color="#ffd7a8" />
+    </group>
+  )
+}
+
+function Bollard() {
+  return (
+    <group name="Bollard">
+      <mesh position={[0, 0.4, 0]} castShadow material={charcoal}>
+        <cylinderGeometry args={[0.04, 0.055, 0.8, 10]} />
+      </mesh>
+      <mesh position={[0, 0.86, 0]} castShadow material={fabric}>
+        <cylinderGeometry args={[0.09, 0.07, 0.16, 12]} />
+      </mesh>
+      <mesh position={[0, 0.86, 0]} material={bulb}>
+        <sphereGeometry args={[0.04, 10, 8]} />
+      </mesh>
+      <pointLight position={[0, 0.9, 0]} intensity={8} distance={5} decay={2} color="#ffd7a8" />
+    </group>
+  )
+}
+
+function Light({ plane }: { plane: SnapPlaneId }) {
+  if (plane === 'wall') return <Sconce />
+  if (plane === 'ground') return <Bollard />
+  return <Pendant />
+}
+
 function Placeholder({ label }: { label: string }) {
   return (
     <mesh position={[0, 0.4, 0]} castShadow>
@@ -211,7 +320,7 @@ function CustomModel({ url }: { url: string }) {
   return <primitive object={scene} />
 }
 
-export function FurnitureModel({ type, modelUrl }: { type: FurnitureType; modelUrl?: string }) {
+export function FurnitureModel({ type, modelUrl, plane = 'ground' }: { type: FurnitureType; modelUrl?: string; plane?: SnapPlaneId }) {
   if (type === 'custom') {
     if (!modelUrl) return <Placeholder label="Re-upload GLB" />
     return <CustomModel url={modelUrl} />
@@ -220,5 +329,8 @@ export function FurnitureModel({ type, modelUrl }: { type: FurnitureType; modelU
   if (type === 'lounge') return <Lounge />
   if (type === 'kitchen') return <Kitchen />
   if (type === 'planter') return <Planter />
+  if (type === 'cabinet') return <StorageCabinet />
+  if (type === 'fan') return <Fan plane={plane} />
+  if (type === 'light') return <Light plane={plane} />
   return <FirePit />
 }
