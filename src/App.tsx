@@ -11,6 +11,8 @@ export function App() {
   const hour = usePlanner((s) => s.hour)
   const view = usePlanner((s) => s.view)
   const activePlane = usePlanner((s) => s.activePlane)
+  const ground = usePlanner((s) => s.ground)
+  const roof = usePlanner((s) => s.roof)
   const sun = sunAngles(hour)
 
   useEffect(() => {
@@ -57,14 +59,19 @@ export function App() {
           camera={{ position: [20.5, 10.5, 16.5], fov: 42, near: 0.1, far: 200 }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
           onPointerMissed={() => actions.select(null)}
-          onCreated={({ raycaster }) => {
+          onCreated={({ scene, raycaster }) => {
             raycaster.layers.set(1)
+            if (import.meta.env.DEV) {
+              ;(window as Window & { __patioScene?: THREE.Scene }).__patioScene = scene
+            }
           }}
         >
           <Experience />
         </Canvas>
         <div className="hud">
-          <strong>16.7 m × 5.0 m · 5° flyover</strong>
+          <strong>
+            {ground.width.toFixed(1)} m × {ground.depth.toFixed(1)} m · {roof.slopeDeg.toFixed(1)}° flyover
+          </strong>
           <span>
             {formatHour(hour)} · elev {sun.elevDeg.toFixed(0)}° · {view === 'orbit' ? 'Orbit' : view === 'walk' ? 'Walk, eye 1.7 m' : 'Top'}
             {' · snap '}
