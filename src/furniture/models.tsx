@@ -158,7 +158,7 @@ function FirePit() {
   )
 }
 
-const fanBlack = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.42, metalness: 0.4 })
+const fanBlack = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.42, metalness: 0.55, envMapIntensity: 1.25 })
 const cabinetMat = new THREE.MeshStandardMaterial({ color: '#f3f0e8', roughness: 0.55, metalness: 0.02 })
 const counterMat = new THREE.MeshStandardMaterial({ color: '#2c2c2c', roughness: 0.38, metalness: 0.12 })
 const toeMat = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.7, metalness: 0.05 })
@@ -207,19 +207,19 @@ function Fan() {
   const bladeLen = radius - hub
   return (
     <group name="Fan" userData={{ rodM: FAN_ROD_M, diameterM: FAN_DIAMETER_M }}>
-      <mesh name="FanCanopy" position={[0, -0.012, 0]} castShadow material={fanBlack}>
+      <mesh name="FanCanopy" position={[0, -0.012, 0]} castShadow receiveShadow material={fanBlack}>
         <cylinderGeometry args={[0.09, 0.09, 0.024, 20]} />
       </mesh>
-      <mesh name="FanRod" position={[0, -FAN_ROD_M / 2, 0]} castShadow material={fanBlack}>
+      <mesh name="FanRod" position={[0, -FAN_ROD_M / 2, 0]} castShadow receiveShadow material={fanBlack}>
         <cylinderGeometry args={[0.016, 0.016, FAN_ROD_M, 12]} />
       </mesh>
-      <mesh name="FanMotor" position={[0, -FAN_ROD_M - 0.04, 0]} castShadow material={fanBlack}>
+      <mesh name="FanMotor" position={[0, -FAN_ROD_M - 0.04, 0]} castShadow receiveShadow material={fanBlack}>
         <cylinderGeometry args={[0.12, 0.12, 0.08, 24]} />
       </mesh>
       <group ref={blades} name="FanBlades" position={[0, -FAN_ROD_M, 0]}>
         {[0, 1, 2].map((i) => (
           <group key={i} rotation={[0, (i * Math.PI * 2) / 3, 0]}>
-            <mesh position={[hub + bladeLen / 2, 0, 0]} castShadow material={fanBlack}>
+            <mesh position={[hub + bladeLen / 2, 0, 0]} castShadow receiveShadow material={fanBlack}>
               <boxGeometry args={[bladeLen, 0.012, 0.14]} />
             </mesh>
           </group>

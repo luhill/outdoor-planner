@@ -19,6 +19,7 @@ import {
 } from './planes'
 import { BUILTIN_PRESETS, parseLayout, serializeLayout } from './presets'
 import { fingerprintBytes, splatKind, type SplatKind } from './splats'
+import { TILE_MAP_LABEL, classifyTileMap, isTileImage, type TileMapKind } from './tileMaps'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SavedItem, type UserPreset } from './types'
 
 const CURRENT_KEY = 'patio-planner-current'
@@ -60,10 +61,15 @@ export type AlignmentRecord = {
   floor: FloorSettings
 }
 
+export type TileMapFile = {
+  url: string
+  name: string
+}
+
 export type TileUpload = {
   id: string
   name: string
-  url: string
+  maps: Partial<Record<TileMapKind, TileMapFile>>
 }
 
 export const DEFAULT_SPLAT_ALIGN: SplatAlign = {
@@ -80,6 +86,7 @@ export const DEFAULT_SPLAT_ALIGN: SplatAlign = {
 export const DEFAULT_GROUT_MM = 4
 export const DEFAULT_GROUT_COLOR = '#c8bfb2'
 export const DEFAULT_TILE_ID = 'sandstone'
+export const DEFAULT_TILE_HEIGHT_MM = 3
 export const DEFAULT_CABINET_COLOR = '#f3f0e8'
 export const DEFAULT_COUNTER_COLOR = '#2c2c2c'
 
@@ -91,6 +98,7 @@ type Session = {
   groutMm: number
   groutColor: string
   tileId: string
+  tileHeightMm: number
   cabinetColor: string
   counterColor: string
 }
@@ -125,6 +133,7 @@ type State = {
   groutColor: string
   tileId: string
   tileUploads: TileUpload[]
+  tileHeightMm: number
   cabinetColor: string
   counterColor: string
 }
@@ -169,6 +178,7 @@ let state: State = {
   groutColor: session.groutColor,
   tileId: session.tileId,
   tileUploads: [],
+  tileHeightMm: session.tileHeightMm,
   cabinetColor: session.cabinetColor,
   counterColor: session.counterColor,
 }
@@ -326,6 +336,7 @@ function persistSession() {
       groutMm: state.groutMm,
       groutColor: state.groutColor,
       tileId: builtinTile(state.tileId) ? state.tileId : DEFAULT_TILE_ID,
+      tileHeightMm: state.tileHeightMm,
       cabinetColor: state.cabinetColor,
       counterColor: state.counterColor,
     }
@@ -379,6 +390,7 @@ function loadSession(): Session {
     groutMm: DEFAULT_GROUT_MM,
     groutColor: DEFAULT_GROUT_COLOR,
     tileId: DEFAULT_TILE_ID,
+    tileHeightMm: DEFAULT_TILE_HEIGHT_MM,
     cabinetColor: DEFAULT_CABINET_COLOR,
     counterColor: DEFAULT_COUNTER_COLOR,
   }
@@ -395,6 +407,7 @@ function loadSession(): Session {
         groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
         groutColor: hexColor(data.groutColor, base.groutColor),
         tileId: builtinTile(String(data.tileId)) ? String(data.tileId) : DEFAULT_TILE_ID,
+        tileHeightMm: clampNum(data.tileHeightMm, 0, 20, DEFAULT_TILE_HEIGHT_MM),
         cabinetColor: hexColor(data.cabinetColor, base.cabinetColor),
         counterColor: hexColor(data.counterColor, base.counterColor),
       }
@@ -474,6 +487,15 @@ export function snapAngle(rad: number) {
   if (!state.snap) return rad
   const step = Math.PI / 12
   return Math.round(rad / step) * step
+}
+
+function tileFromFiles(name: string, tagged: { file: File; kind: TileMapKind }[]): TileUpload {
+  const maps: TileUpload['maps'] = {}
+  for (const entry of tagged) {
+    if (maps[entry.kind]) continue
+    maps[entry.kind] = { url: URL.createObjectURL(entry.file), name: entry.file.name }
+  }
+  return { id: uid(), name, maps }
 }
 
 export const actions = {
@@ -814,27 +836,81 @@ export const actions = {
     set({ tileId })
     persistSession()
   },
-  addTileUpload(file: File) {
-    if (!file.type.startsWith('image/')) {
-      set({ status: 'Use an image for the tile' })
+  addTileFiles(list: File[]) {
+    const files = [...list].filter(isTileImage)
+    if (!files.length) {
+      set({ status: 'Use a PNG, JPEG, or WebP image' })
+      return
+    }
+    const recognized = files.map((file) => classifyTileMap(file.name))
+    const packaged = files.length > 1 && recognized.some((kind) => kind != null && kind !== 'map')
+    if (!packaged) {
+      if (state.tileUploads.length + files.length > 8) {
+        set({ status: 'Eight uploaded tiles is the limit for this session' })
+        return
+      }
+      const added = files.map((file) => {
+        const kind = classifyTileMap(file.name) ?? 'map'
+        return tileFromFiles(file.name.replace(/\.[^.]+$/, ''), [{ file, kind }])
+      })
+      const tile = added[added.length - 1]!
+      set({
+        tileUploads: [...state.tileUploads, ...added],
+        tileId: tile.id,
+        status: files.length === 1 ? `Showing tile “${tile.name}”` : `Added ${files.length} tile photos`,
+      })
       return
     }
     if (state.tileUploads.length >= 8) {
       set({ status: 'Eight uploaded tiles is the limit for this session' })
       return
     }
-    const tile: TileUpload = { id: uid(), name: file.name, url: URL.createObjectURL(file) }
-    set({ tileUploads: [...state.tileUploads, tile], tileId: tile.id, status: `Showing tile “${file.name}”` })
+    const tagged = files.flatMap((file) => {
+      const kind = classifyTileMap(file.name)
+      return kind ? [{ file, kind }] : []
+    })
+    const color = tagged.find((entry) => entry.kind === 'map')
+    const name = (color?.file.name ?? files[0]!.name).replace(/\.[^.]+$/, '')
+    const tile = tileFromFiles(name, tagged)
+    const skipped = files.length - tagged.length
+    const slots = Object.keys(tile.maps).length
+    set({
+      tileUploads: [...state.tileUploads, tile],
+      tileId: tile.id,
+      status: skipped
+        ? `“${tile.name}” uses ${slots} maps. ${skipped} file${skipped === 1 ? '' : 's'} had no map name.`
+        : `“${tile.name}” uses ${slots} maps`,
+    })
+  },
+  assignTileMap(id: string, kind: TileMapKind, file: File) {
+    if (!isTileImage(file)) {
+      set({ status: 'Use a PNG, JPEG, or WebP image' })
+      return
+    }
+    const tileUploads = state.tileUploads.map((tile) => {
+      if (tile.id !== id) return tile
+      const previous = tile.maps[kind]
+      if (previous) URL.revokeObjectURL(previous.url)
+      return {
+        ...tile,
+        maps: { ...tile.maps, [kind]: { url: URL.createObjectURL(file), name: file.name } },
+      }
+    })
+    set({ tileUploads, tileId: id, status: `Set ${TILE_MAP_LABEL[kind].toLowerCase()}` })
+  },
+  setTileHeight(tileHeightMm: number) {
+    set({ tileHeightMm: clampNum(tileHeightMm, 0, 20, state.tileHeightMm) })
+    persistSession()
   },
   removeTileUpload(id: string) {
     const found = state.tileUploads.find((tile) => tile.id === id)
     if (!found) return
-    URL.revokeObjectURL(found.url)
+    for (const file of Object.values(found.maps)) {
+      if (file) URL.revokeObjectURL(file.url)
+    }
     const tileUploads = state.tileUploads.filter((tile) => tile.id !== id)
     const tileId = state.tileId === id ? DEFAULT_TILE_ID : state.tileId
-    set({ tileUploads, tileId, status: 'Removed tile image' })
+    set({ tileUploads, tileId, status: 'Removed tile set' })
     persistSession()
   },
 }
-
-export const exportApi: { run: null | (() => void) } = { run: null }

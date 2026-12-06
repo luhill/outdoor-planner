@@ -40,12 +40,11 @@ The highlighted plane is the one a selected piece sticks to. Drag with the gizmo
 
 ## Floor tiles
 
-The patio is a grid of 60 cm × 60 cm tiles on the ground plane, including when that plane is resized or tilted. Grout width defaults to 4 mm, and the grout color is editable. Sandstone, concrete, and terracotta swatches are built in. **Upload tile image** adds more for the session so you can swap looks; those images are not written to `localStorage`.
+The patio is a grid of 60 cm × 60 cm tiles on the new floor, including when that floor is resized or tilted. Grout width defaults to 4 mm, and the grout color is editable. Sandstone, concrete, and terracotta swatches are built in. **Upload tile maps** adds a photo or a PBR set (base color, normal, roughness, metalness, AO, height) for the session. Those images are not written to `localStorage`.
 
 ## Other controls
 
 - **Furniture** drops a dining set, lounge, outdoor kitchen, cabinet, planter, fire pit, fan, or light. **Upload .glb** adds a model.
 - **Snap** defaults to 0.25 m and 15°.
 - **Layouts** load three suggested arrangements. **Save** writes the current coordinates to this browser. **Export / Import JSON** moves a layout between machines. Custom GLB files are not embedded in the JSON.
-- **Daylight** moves the sun. **Orbit**, **Top**, and **Walk** change the camera. Walk keeps the eye at 1.7 m: click the view to look, then WASD or the arrow keys.
-- **Export Scene (.GLB)** downloads the pergola and furniture.
+- **Daylight** moves the sun. **Orbit**, **Top**, and **Walk** change the camera. Walk keeps the eye at 1.7 m: click the view to look, then WASD or the arrow keys. The scene renders in the app.

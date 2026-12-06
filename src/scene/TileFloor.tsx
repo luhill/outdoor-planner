@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { floorSize } from '../planes'
-import { usePlanner } from '../store'
+import { usePlanner, type TileUpload } from '../store'
+import { TILE_MAP_KINDS, normalIsDirectX, type TileMapKind } from '../tileMaps'
 import { builtinTileTexture } from '../textures'
 import { GuideFill } from './SnapPlanes'
 
@@ -31,32 +32,89 @@ export function tileLayout(width: number, depth: number, groutMm: number): TileC
   return tiles
 }
 
-function useTileMap(tileId: string, uploads: { id: string; url: string }[]) {
+function prepareTileTexture(tex: THREE.Texture, kind: TileMapKind) {
+  tex.colorSpace = kind === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping
+  tex.anisotropy = 8
+  tex.needsUpdate = true
+  return tex
+}
+
+function loadTileTexture(url: string, kind: TileMapKind, cache: Map<string, THREE.Texture>) {
+  const cached = cache.get(url)
+  if (cached) return Promise.resolve(cached)
+  return new Promise<THREE.Texture>((resolve, reject) => {
+    new THREE.TextureLoader().load(
+      url,
+      (loaded) => {
+        cache.set(url, prepareTileTexture(loaded, kind))
+        resolve(loaded)
+      },
+      undefined,
+      () => reject(new Error(`Could not read ${url}`)),
+    )
+  })
+}
+
+/** Base color, normal, roughness, metalness, AO, and height on one physical material. */
+function useTileMaterial(tileId: string, uploads: TileUpload[], heightMm: number) {
   const cache = useRef(new Map<string, THREE.Texture>())
-  const [revision, setRevision] = useState(0)
-  const upload = uploads.find((entry) => entry.id === tileId)
+  const material = useMemo(
+    () =>
+      new THREE.MeshPhysicalMaterial({
+        name: 'TilePhysical',
+        roughness: 0.82,
+        metalness: 0,
+        envMapIntensity: 1,
+      }),
+    [],
+  )
+  const [ready, setReady] = useState(0)
 
   useEffect(() => {
-    if (!upload || cache.current.has(upload.id)) return
     let alive = true
-    new THREE.TextureLoader().load(upload.url, (loaded) => {
-      if (!alive) {
-        loaded.dispose()
-        return
+    const upload = uploads.find((entry) => entry.id === tileId) ?? null
+    const apply = (maps: Partial<Record<TileMapKind, THREE.Texture | null>>, normalName: string) => {
+      if (!alive) return
+      for (const kind of TILE_MAP_KINDS) material[kind] = maps[kind] ?? null
+      material.roughness = material.roughnessMap ? 1 : 0.82
+      material.metalness = material.metalnessMap ? 1 : 0
+      material.aoMapIntensity = material.aoMap ? 1 : 0
+      const scale = material.displacementMap ? heightMm / 1000 / TILE_M : 0
+      material.displacementScale = scale
+      material.displacementBias = -scale / 2
+      material.normalScale.set(1, normalIsDirectX(normalName) ? -1 : 1)
+      material.needsUpdate = true
+      setReady((value) => value + 1)
+    }
+
+    if (!upload) {
+      apply({ map: builtinTileTexture(tileId) }, '')
+      return () => {
+        alive = false
       }
-      loaded.colorSpace = THREE.SRGBColorSpace
-      loaded.anisotropy = 8
-      loaded.wrapS = loaded.wrapT = THREE.ClampToEdgeWrapping
-      cache.current.set(upload.id, loaded)
-      setRevision((value) => value + 1)
+    }
+
+    const jobs = TILE_MAP_KINDS.flatMap((kind) => {
+      const file = upload.maps[kind]
+      return file ? [loadTileTexture(file.url, kind, cache.current).then((tex) => [kind, tex] as const)] : []
     })
+    void Promise.all(jobs)
+      .then((pairs) => {
+        const maps: Partial<Record<TileMapKind, THREE.Texture>> = {}
+        for (const [kind, tex] of pairs) maps[kind] = tex
+        if (!maps.map) maps.map = builtinTileTexture('sandstone')
+        apply(maps, upload.maps.normalMap?.name ?? '')
+      })
+      .catch(() => {
+        if (alive) apply({ map: builtinTileTexture('sandstone') }, '')
+      })
     return () => {
       alive = false
     }
-  }, [upload])
+  }, [tileId, uploads, heightMm, material])
 
-  const cached = upload ? cache.current.get(upload.id) : undefined
-  return { map: cached ?? builtinTileTexture(tileId), revision }
+  return { material, ready }
 }
 
 /** 60 cm tiles on the new floor only. The reference ground is a guide, drawn with the other planes. */
@@ -67,17 +125,16 @@ export function TileFloor() {
   const groutColor = usePlanner((s) => s.groutColor)
   const tileId = usePlanner((s) => s.tileId)
   const uploads = usePlanner((s) => s.tileUploads)
+  const heightMm = usePlanner((s) => s.tileHeightMm)
   const size = floorSize(ground, floor)
   const tiles = useMemo(() => tileLayout(size.width, size.depth, groutMm), [size.width, size.depth, groutMm])
-  const { map } = useTileMap(tileId, uploads)
+  const { material, ready } = useTileMaterial(tileId, uploads, heightMm)
   const meshRef = useRef<THREE.InstancedMesh>(null)
-  const geo = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
-  const material = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.84, metalness: 0.02 }), [])
-
-  useEffect(() => {
-    material.map = map
-    material.needsUpdate = true
-  }, [material, map])
+  const geo = useMemo(() => {
+    const geometry = new THREE.PlaneGeometry(1, 1, 32, 32)
+    geometry.setAttribute('uv2', geometry.getAttribute('uv'))
+    return geometry
+  }, [])
 
   useLayoutEffect(() => {
     const mesh = meshRef.current
@@ -95,7 +152,7 @@ export function TileFloor() {
     }
     mesh.count = count
     mesh.instanceMatrix.needsUpdate = true
-  }, [tiles, ground.width, floor.left])
+  }, [tiles, ground.width, floor.left, ready])
 
   const refPitch = (ground.pitchDeg * Math.PI) / 180
   const refRoll = (ground.rollDeg * Math.PI) / 180

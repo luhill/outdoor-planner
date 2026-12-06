@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { formatHour, sunAngles } from '../calib'
 import { floorSize, roofHeight, worldPosition } from '../planes'
 import { BUILTIN_PRESETS } from '../presets'
-import { actions, exportApi, usePlanner, type AlignmentRecord } from '../store'
+import { actions, usePlanner, type AlignmentRecord } from '../store'
+import { TILE_IMAGE_ACCEPT, TILE_MAP_KINDS, TILE_MAP_LABEL } from '../tileMaps'
 import { BUILTIN_TILES } from '../textures'
 import { TYPE_LABEL, type FurnitureType, type SnapPlaneId } from '../types'
 
@@ -36,6 +37,7 @@ export function Sidebar() {
   const counterColor = usePlanner((s) => s.counterColor)
   const groutMm = usePlanner((s) => s.groutMm)
   const groutColor = usePlanner((s) => s.groutColor)
+  const tileHeightMm = usePlanner((s) => s.tileHeightMm)
   const tileId = usePlanner((s) => s.tileId)
   const tileUploads = usePlanner((s) => s.tileUploads)
   const hour = usePlanner((s) => s.hour)
@@ -54,6 +56,7 @@ export function Sidebar() {
   const rise = outerSoffit - roof.wallHeight
   const newFloor = floorSize(ground, floor)
   const tileName = BUILTIN_TILES.find((tile) => tile.id === tileId)?.name ?? tileUploads.find((tile) => tile.id === tileId)?.name ?? 'Tile'
+  const selectedTile = tileUploads.find((tile) => tile.id === tileId) ?? null
 
   return (
     <aside className="sidebar">
@@ -184,6 +187,7 @@ export function Sidebar() {
         <h2>Floor tiles</h2>
         <p className="note" data-testid="tile-current">
           Showing {tileName}. 60 cm tiles on the new floor only.
+          {selectedTile ? ` Maps: ${TILE_MAP_KINDS.filter((kind) => selectedTile.maps[kind]).map((kind) => TILE_MAP_LABEL[kind]).join(', ')}.` : ''}
         </p>
         <div className="swatches">
           {BUILTIN_TILES.map((tile) => (
@@ -204,7 +208,7 @@ export function Sidebar() {
                 type="button"
                 data-testid="tile-upload"
                 className={tileId === tile.id ? 'swatch on' : 'swatch'}
-                style={{ backgroundImage: `url(${tile.url})` }}
+                style={{ backgroundImage: tile.maps.map ? `url(${tile.maps.map.url})` : undefined, backgroundColor: '#cfc8bc' }}
                 aria-label={tile.name}
                 aria-pressed={tileId === tile.id}
                 onClick={() => actions.setTile(tile.id)}
@@ -216,21 +220,43 @@ export function Sidebar() {
           ))}
         </div>
         <button type="button" className="wide" data-testid="tile-upload-button" onClick={() => tileInput.current?.click()}>
-          Upload tile image
+          Upload tile maps
         </button>
         <input
           ref={tileInput}
           data-testid="tile-file"
           type="file"
-          accept="image/*"
+          accept={TILE_IMAGE_ACCEPT}
+          multiple
           hidden
           onChange={(e) => {
-            const file = e.target.files?.[0]
+            const files = e.target.files ? [...e.target.files] : []
             e.target.value = ''
-            if (!file) return
-            actions.addTileUpload(file)
+            if (!files.length) return
+            actions.addTileFiles(files)
           }}
         />
+        {selectedTile && (
+          <div className="grid2">
+            {TILE_MAP_KINDS.map((kind) => (
+              <label key={kind} className="field">
+                {TILE_MAP_LABEL[kind]}
+                <input
+                  data-testid={`tile-map-${kind}`}
+                  type="file"
+                  accept={TILE_IMAGE_ACCEPT}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file || !selectedTile) return
+                    actions.assignTileMap(selectedTile.id, kind, file)
+                  }}
+                />
+                <span className="note">{selectedTile.maps[kind]?.name ?? 'None'}</span>
+              </label>
+            ))}
+          </div>
+        )}
         <div className="grid2">
           <NumberField label="Grout (mm)" testId="grout-mm" step={0.5} min={0} max={30} value={groutMm} onChange={(mm) => actions.setGrout({ groutMm: mm })} />
           <label className="field">
@@ -238,7 +264,10 @@ export function Sidebar() {
             <input data-testid="grout-color" type="color" value={groutColor} onChange={(e) => actions.setGrout({ groutColor: e.target.value })} />
           </label>
         </div>
-        <p className="note">The gap between tiles is grout. Uploaded images stay in this session only, so you can swap looks without saving the files.</p>
+        <NumberField label="Height (mm)" testId="tile-height" step={0.5} min={0} max={20} value={tileHeightMm} onChange={(mm) => actions.setTileHeight(mm)} />
+        <p className="note">
+          Grout stays in the gap. One photo is a color swatch. Several files named Color, Normal, Roughness, Metallic, AO, and Displacement become one tile. From Lightbeans, enable Corona in the download popup. PNG, JPEG, and WebP. Images stay in this session.
+        </p>
       </section>
 
       <section>
@@ -404,13 +433,11 @@ export function Sidebar() {
         <p className="note">Walk keeps the eye at 1.7 m. WASD or arrow keys. Click the view to look around.</p>
       </section>
 
-      <section>
-        <button type="button" className="export" onClick={() => exportApi.run?.() ?? actions.setStatus('Scene is still starting')}>
-          Export Scene (.GLB)
-        </button>
-        <p className="note">Exports the furniture. The splat and the reference planes stay in the planner.</p>
-        {status && <p className="status">{status}</p>}
-      </section>
+      {status && (
+        <section>
+          <p className="status">{status}</p>
+        </section>
+      )}
     </aside>
   )
 }
