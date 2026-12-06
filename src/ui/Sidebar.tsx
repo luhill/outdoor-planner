@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react'
 import { formatHour, sunAngles } from '../calib'
-import { roofHeight } from '../planes'
+import { floorSize, roofHeight, worldPosition } from '../planes'
 import { BUILTIN_PRESETS } from '../presets'
-import { actions, exportApi, usePlanner } from '../store'
+import { actions, exportApi, usePlanner, type AlignmentRecord } from '../store'
+import { BUILTIN_TILES } from '../textures'
 import { TYPE_LABEL, type FurnitureType, type SnapPlaneId } from '../types'
 
-const CATALOG: FurnitureType[] = ['dining', 'lounge', 'kitchen', 'cabinet', 'planter', 'firepit', 'fan', 'light']
+const CATALOG: FurnitureType[] = ['cabinet60', 'cabinet80', 'wine', 'gas', 'kamado', 'sink', 'fan', 'light', 'dining', 'lounge', 'planter', 'firepit']
 const PLANES: { id: SnapPlaneId; label: string }[] = [
-  { id: 'ground', label: 'Ground' },
+  { id: 'ground', label: 'Floor' },
   { id: 'wall', label: 'Wall' },
-  { id: 'roof', label: 'Roof' },
+  { id: 'roof', label: 'Ceiling' },
 ]
 
 export function Sidebar() {
@@ -28,6 +29,15 @@ export function Sidebar() {
   const splatFile = usePlanner((s) => s.splatFile)
   const splatUpload = usePlanner((s) => s.splatUpload)
   const splatLabel = usePlanner((s) => s.splatLabel)
+  const ground = usePlanner((s) => s.ground)
+  const roof = usePlanner((s) => s.roof)
+  const floor = usePlanner((s) => s.floor)
+  const cabinetColor = usePlanner((s) => s.cabinetColor)
+  const counterColor = usePlanner((s) => s.counterColor)
+  const groutMm = usePlanner((s) => s.groutMm)
+  const groutColor = usePlanner((s) => s.groutColor)
+  const tileId = usePlanner((s) => s.tileId)
+  const tileUploads = usePlanner((s) => s.tileUploads)
   const hour = usePlanner((s) => s.hour)
   const view = usePlanner((s) => s.view)
   const presets = usePlanner((s) => s.userPresets)
@@ -36,15 +46,21 @@ export function Sidebar() {
   const glbInput = useRef<HTMLInputElement>(null)
   const jsonInput = useRef<HTMLInputElement>(null)
   const splatInput = useRef<HTMLInputElement>(null)
+  const tileInput = useRef<HTMLInputElement>(null)
   const selected = items.find((item) => item.id === selectedId) ?? null
   const sun = sunAngles(hour)
+  const planes = { ground, roof, floor }
+  const outerSoffit = roofHeight(ground.depth, roof)
+  const rise = outerSoffit - roof.wallHeight
+  const newFloor = floorSize(ground, floor)
+  const tileName = BUILTIN_TILES.find((tile) => tile.id === tileId)?.name ?? tileUploads.find((tile) => tile.id === tileId)?.name ?? 'Tile'
 
   return (
     <aside className="sidebar">
       <header className="brand">
         <p className="eyebrow">Outdoor planner</p>
         <h1>Patio</h1>
-        <p className="lede">Flyover pergola, 16.7 × 5.0 m, 5° up toward the yard. 1 unit is 1 m.</p>
+        <p className="lede">The splat is the room. Planes are guides. 1 unit is 1 m.</p>
       </header>
 
       <section>
@@ -86,47 +102,27 @@ export function Sidebar() {
             Clear upload
           </button>
         )}
-        <p className="note">Drop a .ply or .splat in public/splats and refresh, or load one here. Spark draws both formats. Alignment is saved in this browser.</p>
+        <p className="note">Load a .ply or .splat here. It stays on this computer. Pose is position, rotation in degrees, and one scale.</p>
         <div className="grid3">
-          <label className="field">
-            X
-            <input data-testid="align-x" type="number" step={0.1} value={roundInput(splatAlign.x)} onChange={(e) => actions.setSplatAlign({ x: Number(e.target.value) })} />
-          </label>
-          <label className="field">
-            Y
-            <input data-testid="align-y" type="number" step={0.1} value={roundInput(splatAlign.y)} onChange={(e) => actions.setSplatAlign({ y: Number(e.target.value) })} />
-          </label>
-          <label className="field">
-            Z
-            <input data-testid="align-z" type="number" step={0.1} value={roundInput(splatAlign.z)} onChange={(e) => actions.setSplatAlign({ z: Number(e.target.value) })} />
-          </label>
+          <NumberField label="X" testId="align-x" step={0.1} value={splatAlign.x} onChange={(x) => actions.setSplatAlign({ x })} />
+          <NumberField label="Y" testId="align-y" step={0.1} value={splatAlign.y} onChange={(y) => actions.setSplatAlign({ y })} />
+          <NumberField label="Z" testId="align-z" step={0.1} value={splatAlign.z} onChange={(z) => actions.setSplatAlign({ z })} />
         </div>
-        <div className="grid2">
-          <label className="field">
-            Yaw (°)
-            <input data-testid="align-yaw" type="number" step={1} value={roundInput(splatAlign.yawDeg)} onChange={(e) => actions.setSplatAlign({ yawDeg: Number(e.target.value) })} />
-          </label>
-          <label className="field">
-            Scale
-            <input data-testid="align-scale" type="number" min={0.05} max={20} step={0.05} value={roundInput(splatAlign.scale)} onChange={(e) => actions.setSplatAlign({ scale: Number(e.target.value) })} />
-          </label>
+        <div className="grid3">
+          <NumberField label="Rot X (°)" testId="align-rot-x" step={0.1} value={splatAlign.rotXDeg} onChange={(rotXDeg) => actions.setSplatAlign({ rotXDeg })} />
+          <NumberField label="Rot Y (°)" testId="align-rot-y" step={0.1} value={splatAlign.rotYDeg} onChange={(rotYDeg) => actions.setSplatAlign({ rotYDeg })} />
+          <NumberField label="Rot Z (°)" testId="align-rot-z" step={0.1} value={splatAlign.rotZDeg} onChange={(rotZDeg) => actions.setSplatAlign({ rotZDeg })} />
         </div>
+        <NumberField label="Scale" testId="align-scale" step={0.05} min={0.05} max={20} value={splatAlign.scale} onChange={(scale) => actions.setSplatAlign({ scale })} />
         <label className="check">
           <input data-testid="align-flip" type="checkbox" checked={splatAlign.flipUpright} onChange={(e) => actions.setSplatAlign({ flipUpright: e.target.checked })} />
           Flip upright
         </label>
-        <div className="row">
-          <button type="button" data-testid="save-align" onClick={() => actions.saveSplatAlign()}>
-            Save alignment
-          </button>
-          <button type="button" onClick={() => actions.resetSplatAlign()}>
-            Reset
-          </button>
-        </div>
+        <AlignmentLibrary />
       </section>
 
       <section>
-        <h2>Snap planes</h2>
+        <h2>Reference planes</h2>
         <div className="row">
           {PLANES.map((plane) => (
             <button key={plane.id} type="button" data-testid={`plane-${plane.id}`} className={activePlane === plane.id ? 'on' : ''} onClick={() => actions.setActivePlane(plane.id)}>
@@ -134,9 +130,38 @@ export function Sidebar() {
             </button>
           ))}
         </div>
+        <p className="note">Reference ground. Match this rectangle to the floor in the splat.</p>
+        <div className="grid2">
+          <NumberField label="Width (m)" testId="ground-width" step={0.1} min={2} max={40} value={ground.width} onChange={(width) => actions.setGround({ width })} />
+          <NumberField label="Depth (m)" testId="ground-depth" step={0.1} min={1} max={30} value={ground.depth} onChange={(depth) => actions.setGround({ depth })} />
+        </div>
+        <div className="grid2">
+          <NumberField label="Pitch (°)" testId="ground-pitch" step={0.1} min={-12} max={12} value={ground.pitchDeg} onChange={(pitchDeg) => actions.setGround({ pitchDeg })} />
+          <NumberField label="Roll (°)" testId="ground-roll" step={0.1} min={-12} max={12} value={ground.rollDeg} onChange={(rollDeg) => actions.setGround({ rollDeg })} />
+        </div>
+        <p className="note">New floor. Offsets from that reference. Positive left and right pull the sides in. Positive front pulls the yard edge back. Tiles sit only here.</p>
+        <div className="grid3">
+          <NumberField label="Left (m)" testId="floor-left" step={0.05} min={-8} max={20} value={floor.left} onChange={(left) => actions.setFloor({ left })} />
+          <NumberField label="Right (m)" testId="floor-right" step={0.05} min={-8} max={20} value={floor.right} onChange={(right) => actions.setFloor({ right })} />
+          <NumberField label="Front (m)" testId="floor-front" step={0.05} min={-8} max={20} value={floor.front} onChange={(front) => actions.setFloor({ front })} />
+        </div>
+        <div className="grid2">
+          <NumberField label="Height (m)" testId="floor-height" step={0.01} min={-1.5} max={1.5} value={floor.height} onChange={(height) => actions.setFloor({ height })} />
+          <NumberField label="Floor pitch (°)" testId="floor-pitch" step={0.1} min={-12} max={12} value={floor.pitchDeg} onChange={(pitchDeg) => actions.setFloor({ pitchDeg })} />
+        </div>
+        <p className="note" data-testid="floor-size">
+          New floor {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m, {floor.height.toFixed(2)} m above the reference back edge.
+        </p>
+        <div className="grid2">
+          <NumberField label="Ceiling at wall (m)" testId="roof-height" step={0.01} min={1.5} max={8} value={roof.wallHeight} onChange={(wallHeight) => actions.setRoof({ wallHeight })} />
+          <NumberField label="Slope (°)" testId="roof-slope" step={0.1} min={-10} max={30} value={roof.slopeDeg} onChange={(slopeDeg) => actions.setRoof({ slopeDeg })} />
+        </div>
+        <button type="button" className="ghost" data-testid="reset-planes" onClick={() => actions.resetPlanes()}>
+          Reset planes
+        </button>
         <label className="check">
           <input data-testid="guide-ground" type="checkbox" checked={showGround} onChange={(e) => actions.setGuide('ground', e.target.checked)} />
-          Ground guide · 16.7 × 5.0 m
+          Reference ground · {ground.width.toFixed(1)} × {ground.depth.toFixed(1)} m
         </label>
         <label className="check">
           <input data-testid="guide-wall" type="checkbox" checked={showWall} onChange={(e) => actions.setGuide('wall', e.target.checked)} />
@@ -144,19 +169,91 @@ export function Sidebar() {
         </label>
         <label className="check">
           <input data-testid="guide-roof" type="checkbox" checked={showRoof} onChange={(e) => actions.setGuide('roof', e.target.checked)} />
-          Roof guide · 5°
+          Ceiling guide · {roof.slopeDeg.toFixed(1)}°
         </label>
         <label className="check">
           <input type="checkbox" checked={showGrid} onChange={(e) => actions.setGrid(e.target.checked)} />
           1 m grid
         </label>
         <p className="note">
-          Soffit is {roofHeight(0).toFixed(2)} m at the wall and {roofHeight(5).toFixed(2)} m at the outer edge. Fans and lights hang from the roof. Cabinets sit on the ground or against the wall. A selected piece follows the plane you pick.
+          Ceiling is {roof.wallHeight.toFixed(2)} m at the wall and {outerSoffit.toFixed(2)} m at the outer edge. Fans hang straight down from it. Cabinets sit on the new floor or against the wall.
         </p>
       </section>
 
       <section>
+        <h2>Floor tiles</h2>
+        <p className="note" data-testid="tile-current">
+          Showing {tileName}. 60 cm tiles on the new floor only.
+        </p>
+        <div className="swatches">
+          {BUILTIN_TILES.map((tile) => (
+            <button
+              key={tile.id}
+              type="button"
+              data-testid={`tile-${tile.id}`}
+              className={tileId === tile.id ? 'swatch on' : 'swatch'}
+              style={{ background: tile.color }}
+              aria-label={tile.name}
+              aria-pressed={tileId === tile.id}
+              onClick={() => actions.setTile(tile.id)}
+            />
+          ))}
+          {tileUploads.map((tile) => (
+            <span key={tile.id} className="tile-tools">
+              <button
+                type="button"
+                data-testid="tile-upload"
+                className={tileId === tile.id ? 'swatch on' : 'swatch'}
+                style={{ backgroundImage: `url(${tile.url})` }}
+                aria-label={tile.name}
+                aria-pressed={tileId === tile.id}
+                onClick={() => actions.setTile(tile.id)}
+              />
+              <button type="button" className="icon" aria-label={`Remove ${tile.name}`} onClick={() => actions.removeTileUpload(tile.id)}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <button type="button" className="wide" data-testid="tile-upload-button" onClick={() => tileInput.current?.click()}>
+          Upload tile image
+        </button>
+        <input
+          ref={tileInput}
+          data-testid="tile-file"
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (!file) return
+            actions.addTileUpload(file)
+          }}
+        />
+        <div className="grid2">
+          <NumberField label="Grout (mm)" testId="grout-mm" step={0.5} min={0} max={30} value={groutMm} onChange={(mm) => actions.setGrout({ groutMm: mm })} />
+          <label className="field">
+            Grout color
+            <input data-testid="grout-color" type="color" value={groutColor} onChange={(e) => actions.setGrout({ groutColor: e.target.value })} />
+          </label>
+        </div>
+        <p className="note">The gap between tiles is grout. Uploaded images stay in this session only, so you can swap looks without saving the files.</p>
+      </section>
+
+      <section>
         <h2>Furniture</h2>
+        <div className="grid2">
+          <label className="field">
+            Cabinet color
+            <input data-testid="cabinet-color" type="color" value={cabinetColor} onChange={(e) => actions.setFinishes({ cabinetColor: e.target.value })} />
+          </label>
+          <label className="field">
+            Countertop color
+            <input data-testid="counter-color" type="color" value={counterColor} onChange={(e) => actions.setFinishes({ counterColor: e.target.value })} />
+          </label>
+        </div>
+        <p className="note">One cabinet color and one countertop color for every unit. 60 cm and 80 cm METOD bases, 60 cm deep.</p>
         <div className="catalog">
           {CATALOG.map((type) => (
             <button key={type} type="button" data-testid={`spawn-${type}`} onClick={() => actions.spawn(type)}>
@@ -199,85 +296,29 @@ export function Sidebar() {
             <option value={0.5}>0.50 m</option>
           </select>
         </label>
-        <p className="note">Drag a piece, or use the arrows. Ground moves on X/Z. Wall moves on X/Y. Roof moves on X/Z, and Y slides along the slope. Rotation is around vertical only, in 15° steps when snap is on.</p>
+        <p className="note">Drag a piece, or use the arrows. Floor moves on the new tiled floor. Wall moves on X/Y. Ceiling moves on X/Z, and Y slides along the slope. A fan on the ceiling stays plumb. Rotation is around vertical for a fan, otherwise around the plane normal, in 15° steps when snap is on.</p>
       </section>
 
       <section>
         <h2>In the scene</h2>
         {items.length === 0 && <p className="note">Nothing placed yet.</p>}
         <ul className="items">
-          {items.map((item) => (
-            <li key={item.id}>
-              <button type="button" className={item.id === selectedId ? 'on' : ''} onClick={() => actions.select(item.id)}>
-                <strong>{item.name}</strong>
-                <span>
-                  {item.position[0].toFixed(2)}, {item.position[1].toFixed(2)}, {item.position[2].toFixed(2)} m · {item.plane}
-                </span>
-              </button>
-            </li>
-          ))}
+          {items.map((item) => {
+            const world = worldPosition(item.plane, item.position, planes)
+            return (
+              <li key={item.id}>
+                <button type="button" className={item.id === selectedId ? 'on' : ''} onClick={() => actions.select(item.id)}>
+                  <strong>{item.name}</strong>
+                  <span>
+                    {world[0].toFixed(2)}, {world[1].toFixed(2)}, {world[2].toFixed(2)} m · {item.plane}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
         </ul>
         {selected && (
-          <div className="selected">
-            <label className="field">
-              X along the wall
-              <input
-                data-testid="selected-x"
-                type="number"
-                step={0.1}
-                value={roundInput(selected.position[0])}
-                onChange={(e) =>
-                  actions.updateItem(selected.id, {
-                    position: [Number(e.target.value), selected.position[1], selected.position[2]],
-                  })
-                }
-              />
-            </label>
-            <label className="field">
-              Y height
-              <input
-                data-testid="selected-y"
-                type="number"
-                step={0.1}
-                disabled={selected.plane === 'ground'}
-                value={roundInput(selected.position[1])}
-                onChange={(e) =>
-                  actions.updateItem(
-                    selected.id,
-                    { position: [selected.position[0], Number(e.target.value), selected.position[2]] },
-                    { prefer: 'y' },
-                  )
-                }
-              />
-            </label>
-            <label className="field">
-              Z out from the wall
-              <input
-                data-testid="selected-z"
-                type="number"
-                step={0.1}
-                disabled={selected.plane === 'wall'}
-                value={roundInput(selected.position[2])}
-                onChange={(e) =>
-                  actions.updateItem(selected.id, {
-                    position: [selected.position[0], selected.position[1], Number(e.target.value)],
-                  })
-                }
-              />
-            </label>
-            <label className="field">
-              Rotation
-              <input
-                type="number"
-                step={snap ? 15 : 1}
-                value={roundInput((selected.rotationY * 180) / Math.PI)}
-                onChange={(e) => actions.updateItem(selected.id, { rotationY: (Number(e.target.value) * Math.PI) / 180 })}
-              />
-            </label>
-            <button type="button" className="danger" onClick={() => actions.remove(selected.id)}>
-              Delete selected
-            </button>
-          </div>
+          <SelectedFields item={selected} snap={snap} />
         )}
         {items.length > 0 && (
           <button type="button" className="ghost" onClick={() => actions.clear()}>
@@ -347,7 +388,7 @@ export function Sidebar() {
           <input type="range" min={6} max={18} step={0.25} value={hour} onChange={(e) => actions.setHour(Number(e.target.value))} />
         </label>
         <p className="note">
-          Sun elevation {sun.elevDeg.toFixed(0)}°, azimuth {sun.azDeg.toFixed(0)}° (0° is from the yard). The roof rises 5° toward +Z, about 0.44 m over 5 m.
+          Sun elevation {sun.elevDeg.toFixed(0)}°, azimuth {sun.azDeg.toFixed(0)}° (0° is from the yard). The ceiling rises {roof.slopeDeg.toFixed(1)}° toward +Z, about {rise.toFixed(2)} m over {ground.depth.toFixed(1)} m.
         </p>
         <div className="row">
           <button type="button" className={view === 'orbit' ? 'on' : ''} onClick={() => actions.setView('orbit')}>
@@ -367,13 +408,204 @@ export function Sidebar() {
         <button type="button" className="export" onClick={() => exportApi.run?.() ?? actions.setStatus('Scene is still starting')}>
           Export Scene (.GLB)
         </button>
-        <p className="note">Exports the pergola and the furniture. The house and the splat stay in the planner.</p>
+        <p className="note">Exports the furniture. The splat and the reference planes stay in the planner.</p>
         {status && <p className="status">{status}</p>}
       </section>
     </aside>
   )
 }
 
+function SelectedFields({ item, snap }: { item: { id: string; plane: SnapPlaneId; position: [number, number, number]; rotationY: number }; snap: boolean }) {
+  const ground = usePlanner((s) => s.ground)
+  const roof = usePlanner((s) => s.roof)
+  const floor = usePlanner((s) => s.floor)
+  const world = worldPosition(item.plane, item.position, { ground, roof, floor })
+  return (
+    <div className="selected">
+      <NumberField
+        label="X along the wall"
+        testId="selected-x"
+        step={0.1}
+        value={item.position[0]}
+        onChange={(x) => actions.updateItem(item.id, { position: [x, item.position[1], item.position[2]] })}
+      />
+      <NumberField
+        label="Y height"
+        testId="selected-y"
+        step={0.1}
+        value={world[1]}
+        disabled={item.plane === 'ground'}
+        onChange={(y) => actions.updateItem(item.id, { position: [item.position[0], y, item.position[2]] }, { prefer: 'y' })}
+      />
+      <NumberField
+        label="Z out from the wall"
+        testId="selected-z"
+        step={0.1}
+        value={item.position[2]}
+        disabled={item.plane === 'wall'}
+        onChange={(z) => actions.updateItem(item.id, { position: [item.position[0], item.position[1], z] })}
+      />
+      <NumberField
+        label="Rotation"
+        step={snap ? 15 : 1}
+        value={(item.rotationY * 180) / Math.PI}
+        onChange={(deg) => actions.updateItem(item.id, { rotationY: (deg * Math.PI) / 180 })}
+      />
+      <button type="button" className="danger" onClick={() => actions.remove(item.id)}>
+        Delete selected
+      </button>
+    </div>
+  )
+}
+
+function AlignmentLibrary() {
+  const alignments = usePlanner((s) => s.alignments)
+  const [name, setName] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const ordered = [...alignments].reverse()
+
+  return (
+    <>
+      <label className="field">
+        Alignment name
+        <input data-testid="align-name" value={name} placeholder="Morning scan" onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="row">
+        <button type="button" data-testid="save-align" onClick={() => actions.saveAlignment(name)}>
+          Save alignment
+        </button>
+        <button type="button" onClick={() => actions.resetSplatAlign()}>
+          Reset pose
+        </button>
+      </div>
+      <p className="note">Each save keeps the pose, the reference ground, the new floor, and the ceiling for that file name. The splat file itself is not stored.</p>
+      {ordered.length === 0 && <p className="note">No saved alignments yet.</p>}
+      <div className="align-list">
+        {ordered.map((record) => (
+          <AlignmentRow
+            key={record.id}
+            record={record}
+            editing={editing === record.id}
+            draft={draft}
+            onDraft={setDraft}
+            onStartEdit={() => {
+              setEditing(record.id)
+              setDraft(record.name)
+            }}
+            onCancel={() => setEditing(null)}
+            onCommit={() => {
+              actions.renameAlignment(record.id, draft)
+              setEditing(null)
+            }}
+          />
+        ))}
+      </div>
+    </>
+  )
+}
+
+function AlignmentRow({
+  record,
+  editing,
+  draft,
+  onDraft,
+  onStartEdit,
+  onCancel,
+  onCommit,
+}: {
+  record: AlignmentRecord
+  editing: boolean
+  draft: string
+  onDraft: (value: string) => void
+  onStartEdit: () => void
+  onCancel: () => void
+  onCommit: () => void
+}) {
+  return (
+    <div className="preset-row">
+      {editing ? (
+        <input
+          data-testid="align-rename"
+          value={draft}
+          aria-label={`Rename ${record.name}`}
+          onChange={(e) => onDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') onCommit()
+            if (e.key === 'Escape') onCancel()
+          }}
+        />
+      ) : (
+        <button type="button" data-testid="align-restore" onClick={() => actions.restoreAlignment(record.id)}>
+          <strong>{record.name}</strong>
+          <span>
+            {formatSaved(record.savedAt)}
+            {record.fileName !== 'unsaved' ? ` · ${record.fileName}` : ''}
+          </span>
+        </button>
+      )}
+      {editing ? (
+        <button type="button" className="icon" aria-label={`Save name ${draft}`} onClick={onCommit}>
+          ✓
+        </button>
+      ) : (
+        <button type="button" className="icon" aria-label={`Rename ${record.name}`} onClick={onStartEdit}>
+          ✎
+        </button>
+      )}
+      <button type="button" className="icon" aria-label={`Delete ${record.name}`} onClick={() => actions.deleteAlignment(record.id)}>
+        ×
+      </button>
+    </div>
+  )
+}
+
+function NumberField({
+  label,
+  value,
+  onChange,
+  step,
+  min,
+  max,
+  testId,
+  disabled,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+  step: number
+  min?: number
+  max?: number
+  testId?: string
+  disabled?: boolean
+}) {
+  return (
+    <label className="field">
+      {label}
+      <input
+        data-testid={testId}
+        type="number"
+        step={step}
+        min={min}
+        max={max}
+        disabled={disabled}
+        value={roundInput(value)}
+        onChange={(e) => {
+          const next = Number(e.target.value)
+          if (!Number.isFinite(next)) return
+          onChange(next)
+        }}
+      />
+    </label>
+  )
+}
+
 function roundInput(n: number) {
   return Math.round(n * 100) / 100
+}
+
+function formatSaved(iso: string) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }

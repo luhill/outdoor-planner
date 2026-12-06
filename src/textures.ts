@@ -113,6 +113,66 @@ export function brickTexture() {
   return brick
 }
 
+export const BUILTIN_TILES = [
+  { id: 'sandstone', name: 'Sandstone', color: '#d7c4a3' },
+  { id: 'concrete', name: 'Concrete', color: '#b7b7b2' },
+  { id: 'terracotta', name: 'Terracotta', color: '#c4653a' },
+] as const
+
+export type BuiltinTileId = (typeof BUILTIN_TILES)[number]['id']
+
+const tileCache = new Map<string, THREE.CanvasTexture>()
+
+function shade(n: number) {
+  const x = Math.sin(n * 12.9898) * 43758.5453
+  return x - Math.floor(x)
+}
+
+function drawBuiltinTile(ctx: CanvasRenderingContext2D, size: number, id: string) {
+  const base = id === 'concrete' ? [183, 183, 178] : id === 'terracotta' ? [196, 101, 58] : [215, 196, 163]
+  ctx.fillStyle = `rgb(${base[0]}, ${base[1]}, ${base[2]})`
+  ctx.fillRect(0, 0, size, size)
+  for (let i = 0; i < 700; i++) {
+    const x = Math.floor(shade(i * 3 + 1) * size)
+    const y = Math.floor(shade(i * 3 + 2) * size)
+    const j = Math.floor((shade(i * 3 + 4) - 0.5) * 28)
+    ctx.fillStyle = `rgba(${base[0]! + j}, ${base[1]! + j}, ${base[2]! + j}, 0.45)`
+    ctx.fillRect(x, y, 2 + Math.floor(shade(i * 5) * 4), 2 + Math.floor(shade(i * 7) * 3))
+  }
+  if (id === 'terracotta') {
+    ctx.strokeStyle = 'rgba(120, 48, 28, 0.18)'
+    ctx.lineWidth = 2
+    for (let y = 18; y < size; y += 22) {
+      ctx.beginPath()
+      ctx.moveTo(8, y)
+      ctx.lineTo(size - 8, y + 4)
+      ctx.stroke()
+    }
+  }
+  if (id === 'concrete') {
+    ctx.fillStyle = 'rgba(90, 90, 88, 0.35)'
+    for (let i = 0; i < 40; i++) {
+      const x = shade(i + 20) * size
+      const y = shade(i + 80) * size
+      ctx.beginPath()
+      ctx.arc(x, y, 1.2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+}
+
+/** One 60 cm tile face, without grout. Repeated by the floor grid. */
+export function builtinTileTexture(id: string) {
+  const key = BUILTIN_TILES.some((tile) => tile.id === id) ? id : 'sandstone'
+  const cached = tileCache.get(key)
+  if (cached) return cached
+  const tex = canvasTex(256, (ctx, size) => drawBuiltinTile(ctx, size, key))
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping
+  tex.repeat.set(1, 1)
+  tileCache.set(key, tex)
+  return tex
+}
+
 export function reedTexture() {
   if (reeds) return reeds
   reeds = canvasTex(256, (ctx, s) => {

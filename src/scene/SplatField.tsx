@@ -2,22 +2,27 @@ import { useThree } from '@react-three/fiber'
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { actions, usePlanner } from '../store'
+import { actions, usePlanner, type SplatAlign } from '../store'
 import { toSparkType } from '../splats'
 
-const yawAxis = new THREE.Vector3(0, 1, 0)
-const flipAxis = new THREE.Vector3(1, 0, 0)
+const DEG = Math.PI / 180
+const X_AXIS = new THREE.Vector3(1, 0, 0)
+const Y_AXIS = new THREE.Vector3(0, 1, 0)
+const Z_AXIS = new THREE.Vector3(0, 0, 1)
 
-function applyAlign(mesh: SplatMesh, align: { x: number; y: number; z: number; yawDeg: number; scale: number; flipUpright: boolean }) {
+function applyAlign(mesh: SplatMesh, align: SplatAlign) {
   mesh.position.set(align.x, align.y, align.z)
-  const yaw = new THREE.Quaternion().setFromAxisAngle(yawAxis, (align.yawDeg * Math.PI) / 180)
-  const flip = new THREE.Quaternion()
-  if (align.flipUpright) flip.setFromAxisAngle(flipAxis, Math.PI)
-  mesh.quaternion.copy(yaw).multiply(flip)
+  const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, align.rotXDeg * DEG + (align.flipUpright ? Math.PI : 0))
+  const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, align.rotYDeg * DEG)
+  const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, align.rotZDeg * DEG)
+  // Pitch (and the upright flip) applies first, then yaw, then roll.
+  // Yaw-only with the flip still matches the previous yaw × flipX(180°) pose.
+  mesh.quaternion.copy(roll).multiply(yaw).multiply(pitch)
   mesh.scale.setScalar(align.scale)
+  mesh.name = 'SplatField'
 }
 
-/** Gaussian splat of the yard, aligned with position, yaw, and scale. */
+/** Gaussian splat of the yard, aligned with position, rotation, and scale. */
 export function SplatField() {
   const { gl, scene, invalidate } = useThree()
   const align = usePlanner((s) => s.splatAlign)

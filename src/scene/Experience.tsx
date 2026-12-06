@@ -6,10 +6,7 @@ import * as THREE from 'three'
 import { actions, exportApi, usePlanner } from '../store'
 import { Furniture } from './Furniture'
 import { Ground } from './Ground'
-import { House } from './House'
 import { Lighting } from './Lighting'
-import { Pergola } from './Pergola'
-import { Site } from './Site'
 import { SnapPlanes } from './SnapPlanes'
 import { SplatField } from './SplatField'
 
@@ -155,7 +152,6 @@ function isTyping(target: EventTarget | null) {
 export function Experience() {
   const hour = usePlanner((s) => s.hour)
   const view = usePlanner((s) => s.view)
-  const hasSplat = usePlanner((s) => s.splatUpload != null || s.splatFile != null)
   const exportRoot = useRef<THREE.Group>(null)
 
   useEffect(() => {
@@ -173,10 +169,7 @@ export function Experience() {
       <SplatField />
       <Ground />
       <SnapPlanes />
-      <House />
-      {hasSplat ? null : <Site />}
-      <group ref={exportRoot} name="PergolaAndFurniture">
-        <Pergola />
+      <group ref={exportRoot} name="Layout">
         <Furniture />
       </group>
       {view === 'walk' ? <Walker /> : <OrbitRig top={view === 'top'} />}

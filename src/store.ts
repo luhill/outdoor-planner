@@ -1,12 +1,31 @@
 import { useSyncExternalStore } from 'react'
-import { planeForNewPiece, projectToPlane, roofHeight, type SnapPlaneId } from './planes'
+import {
+  DEFAULT_FLOOR,
+  DEFAULT_GROUND,
+  DEFAULT_ROOF,
+  WALL_SETBACK,
+  floorToWorld,
+  planeForNewPiece,
+  projectToPlane,
+  roofHeight,
+  sanitizeFloor,
+  sanitizeGround,
+  sanitizeRoof,
+  type FloorSettings,
+  type GroundSettings,
+  type PlaneSettings,
+  type RoofSettings,
+  type SnapPlaneId,
+} from './planes'
 import { BUILTIN_PRESETS, parseLayout, serializeLayout } from './presets'
-import { splatKind, type SplatKind } from './splats'
+import { fingerprintBytes, splatKind, type SplatKind } from './splats'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SavedItem, type UserPreset } from './types'
 
 const CURRENT_KEY = 'patio-planner-current'
 const PRESETS_KEY = 'patio-planner-user-presets'
 const SPLAT_KEY = 'patio-planner-splat-align'
+const SESSION_KEY = 'patio-planner-session'
+const LIBRARY_KEY = 'patio-planner-alignments'
 
 export type TransformMode = 'translate' | 'rotate'
 export type ViewMode = 'orbit' | 'walk' | 'top'
@@ -15,7 +34,9 @@ export type SplatAlign = {
   x: number
   y: number
   z: number
-  yawDeg: number
+  rotXDeg: number
+  rotYDeg: number
+  rotZDeg: number
   scale: number
   flipUpright: boolean
 }
@@ -27,13 +48,51 @@ export type SplatUpload = {
   kind: SplatKind
 }
 
+export type AlignmentRecord = {
+  id: string
+  name: string
+  fileName: string
+  contentHash: string
+  savedAt: string
+  pose: SplatAlign
+  ground: GroundSettings
+  roof: RoofSettings
+  floor: FloorSettings
+}
+
+export type TileUpload = {
+  id: string
+  name: string
+  url: string
+}
+
 export const DEFAULT_SPLAT_ALIGN: SplatAlign = {
   x: 0,
   y: 0,
   z: 0,
-  yawDeg: 0,
+  rotXDeg: 0,
+  rotYDeg: 0,
+  rotZDeg: 0,
   scale: 1,
   flipUpright: false,
+}
+
+export const DEFAULT_GROUT_MM = 4
+export const DEFAULT_GROUT_COLOR = '#c8bfb2'
+export const DEFAULT_TILE_ID = 'sandstone'
+export const DEFAULT_CABINET_COLOR = '#f3f0e8'
+export const DEFAULT_COUNTER_COLOR = '#2c2c2c'
+
+type Session = {
+  pose: SplatAlign
+  ground: GroundSettings
+  roof: RoofSettings
+  floor: FloorSettings
+  groutMm: number
+  groutColor: string
+  tileId: string
+  cabinetColor: string
+  counterColor: string
 }
 
 type State = {
@@ -56,7 +115,18 @@ type State = {
   splatCatalog: string[]
   splatFile: string | null
   splatUpload: SplatUpload | null
+  splatFingerprint: string
   splatLabel: string
+  ground: GroundSettings
+  roof: RoofSettings
+  floor: FloorSettings
+  alignments: AlignmentRecord[]
+  groutMm: number
+  groutColor: string
+  tileId: string
+  tileUploads: TileUpload[]
+  cabinetColor: string
+  counterColor: string
 }
 
 const interaction = {
@@ -67,8 +137,10 @@ const interaction = {
 
 let uploadSeq = 1
 
+const session = loadSession()
+
 let state: State = {
-  items: loadCurrent(),
+  items: loadCurrent(session),
   selectedId: null,
   transformMode: 'translate',
   snap: true,
@@ -83,11 +155,22 @@ let state: State = {
   dragging: false,
   userPresets: loadPresets(),
   status: '',
-  splatAlign: loadAlign(),
+  splatAlign: session.pose,
   splatCatalog: [],
   splatFile: null,
   splatUpload: null,
+  splatFingerprint: '',
   splatLabel: 'Looking for a splat…',
+  ground: session.ground,
+  roof: session.roof,
+  floor: session.floor,
+  alignments: loadAlignments(),
+  groutMm: session.groutMm,
+  groutColor: session.groutColor,
+  tileId: session.tileId,
+  tileUploads: [],
+  cabinetColor: session.cabinetColor,
+  counterColor: session.counterColor,
 }
 
 const listeners = new Set<() => void>()
@@ -120,11 +203,23 @@ function uid() {
   return crypto.randomUUID()
 }
 
+function settingsOf(
+  ground: GroundSettings = state.ground,
+  roof: RoofSettings = state.roof,
+  floor: FloorSettings = state.floor,
+): PlaneSettings {
+  return { ground, roof, floor }
+}
+
+function hexColor(value: unknown, fallback: string) {
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback
+}
+
 export function toSaved(items: FurnitureItem[]): SavedItem[] {
   return items.map((item) => ({
     type: item.type,
     x: round(item.position[0]),
-    y: round(item.position[1]),
+    y: round(item.plane === 'roof' ? roofHeight(item.position[2], state.roof) : item.position[1]),
     z: round(item.position[2]),
     rotationDeg: round((item.rotationY * 180) / Math.PI),
     plane: item.plane,
@@ -141,7 +236,25 @@ function finite(value: unknown, fallback: number) {
   return Number.isFinite(n) ? n : fallback
 }
 
-function hydrate(saved: SavedItem): FurnitureItem {
+function clampNum(value: unknown, min: number, max: number, fallback: number) {
+  return Math.min(max, Math.max(min, finite(value, fallback)))
+}
+
+export function sanitizePose(data: (Partial<SplatAlign> & { yawDeg?: number }) | null | undefined): SplatAlign {
+  const scale = finite(data?.scale, 1)
+  return {
+    x: finite(data?.x, 0),
+    y: finite(data?.y, 0),
+    z: finite(data?.z, 0),
+    rotXDeg: finite(data?.rotXDeg, 0),
+    rotYDeg: finite(data?.rotYDeg ?? data?.yawDeg, 0),
+    rotZDeg: finite(data?.rotZDeg, 0),
+    scale: Math.min(100, Math.max(0.01, scale)),
+    flipUpright: Boolean(data?.flipUpright),
+  }
+}
+
+function hydrate(saved: SavedItem, planes: PlaneSettings): FurnitureItem {
   const plane = saved.plane === 'wall' || saved.plane === 'roof' ? saved.plane : 'ground'
   const raw: [number, number, number] = [saved.x, saved.y ?? 0, saved.z]
   return {
@@ -149,10 +262,38 @@ function hydrate(saved: SavedItem): FurnitureItem {
     type: saved.type,
     name: saved.modelName || TYPE_LABEL[saved.type],
     plane,
-    position: projectToPlane(plane, saved.type, raw),
+    position: projectToPlane(plane, saved.type, raw, { settings: planes }),
     rotationY: (saved.rotationDeg * Math.PI) / 180,
     modelName: saved.modelName,
   }
+}
+
+/** Pieces sitting on the patio keep the same place on the rectangle when it grows or shrinks. */
+function followGroundResize(items: FurnitureItem[], prev: GroundSettings, next: GroundSettings) {
+  const sx = prev.width > 1e-6 ? next.width / prev.width : 1
+  const sz = prev.depth > 1e-6 ? next.depth / prev.depth : 1
+  if (Math.abs(sx - 1) < 1e-6 && Math.abs(sz - 1) < 1e-6) return items
+  return items.map((item) => {
+    if (item.plane !== 'ground') return item
+    const onSlab =
+      item.position[0] >= -0.05 &&
+      item.position[0] <= prev.width + 0.05 &&
+      item.position[2] >= -0.05 &&
+      item.position[2] <= prev.depth + 0.05
+    if (!onSlab) return item
+    const position: [number, number, number] = [round(item.position[0] * sx), 0, round(item.position[2] * sz)]
+    return { ...item, position }
+  })
+}
+
+function syncRoofItems(items: FurnitureItem[], roof: RoofSettings) {
+  return items.map((item) => {
+    if (item.plane !== 'roof') return item
+    const y = round(roofHeight(item.position[2], roof))
+    if (Math.abs(item.position[1] - y) < 1e-6) return item
+    const position: [number, number, number] = [item.position[0], y, item.position[2]]
+    return { ...item, position }
+  })
 }
 
 function persistCurrent(items: FurnitureItem[]) {
@@ -171,20 +312,47 @@ function persistPresets(presets: UserPreset[]) {
   }
 }
 
-function persistAlign(align: SplatAlign) {
+function builtinTile(id: string) {
+  return id === 'sandstone' || id === 'concrete' || id === 'terracotta'
+}
+
+function persistSession() {
   try {
-    localStorage.setItem(SPLAT_KEY, JSON.stringify(align))
+    const payload: Session = {
+      pose: state.splatAlign,
+      ground: state.ground,
+      roof: state.roof,
+      floor: state.floor,
+      groutMm: state.groutMm,
+      groutColor: state.groutColor,
+      tileId: builtinTile(state.tileId) ? state.tileId : DEFAULT_TILE_ID,
+      cabinetColor: state.cabinetColor,
+      counterColor: state.counterColor,
+    }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
   } catch {
     /* ignore quota */
   }
 }
 
-function loadCurrent(): FurnitureItem[] {
+function persistAlignments(alignments: AlignmentRecord[]) {
+  try {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(alignments))
+  } catch {
+    /* ignore quota */
+  }
+}
+
+function loadCurrent(planes: Session): FurnitureItem[] {
   try {
     const raw = localStorage.getItem(CURRENT_KEY)
     if (!raw) return []
     const parsed = parseLayout(JSON.parse(raw))
-    return parsed.items.map((item) => hydrate(item))
+    const settings = { ground: planes.ground, roof: planes.roof, floor: planes.floor }
+    return syncRoofItems(
+      parsed.items.map((item) => hydrate(item, settings)),
+      planes.roof,
+    )
   } catch {
     return []
   }
@@ -202,34 +370,98 @@ function loadPresets(): UserPreset[] {
   }
 }
 
-function loadAlign(): SplatAlign {
+function loadSession(): Session {
+  const base: Session = {
+    pose: { ...DEFAULT_SPLAT_ALIGN },
+    ground: { ...DEFAULT_GROUND },
+    roof: { ...DEFAULT_ROOF },
+    floor: { ...DEFAULT_FLOOR },
+    groutMm: DEFAULT_GROUT_MM,
+    groutColor: DEFAULT_GROUT_COLOR,
+    tileId: DEFAULT_TILE_ID,
+    cabinetColor: DEFAULT_CABINET_COLOR,
+    counterColor: DEFAULT_COUNTER_COLOR,
+  }
   try {
-    const raw = localStorage.getItem(SPLAT_KEY)
-    if (!raw) return { ...DEFAULT_SPLAT_ALIGN }
-    const data = JSON.parse(raw) as Partial<SplatAlign>
-    const scale = finite(data.scale, 1)
-    return {
-      x: finite(data.x, 0),
-      y: finite(data.y, 0),
-      z: finite(data.z, 0),
-      yawDeg: finite(data.yawDeg, 0),
-      scale: Math.min(100, Math.max(0.01, scale)),
-      flipUpright: Boolean(data.flipUpright),
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (raw) {
+      const data = JSON.parse(raw) as Partial<Session>
+      const ground = sanitizeGround(data.ground)
+      return {
+        pose: sanitizePose(data.pose),
+        ground,
+        roof: sanitizeRoof(data.roof),
+        floor: sanitizeFloor(data.floor, ground),
+        groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
+        groutColor: hexColor(data.groutColor, base.groutColor),
+        tileId: builtinTile(String(data.tileId)) ? String(data.tileId) : DEFAULT_TILE_ID,
+        cabinetColor: hexColor(data.cabinetColor, base.cabinetColor),
+        counterColor: hexColor(data.counterColor, base.counterColor),
+      }
     }
   } catch {
-    return { ...DEFAULT_SPLAT_ALIGN }
+    /* use defaults, then legacy pose */
   }
+  try {
+    const legacy = localStorage.getItem(SPLAT_KEY)
+    if (legacy) base.pose = sanitizePose(JSON.parse(legacy) as Partial<SplatAlign> & { yawDeg?: number })
+  } catch {
+    /* ignore */
+  }
+  return base
 }
 
-function replaceItems(items: FurnitureItem[], status?: string) {
-  set({ items, selectedId: null, ...(status !== undefined ? { status } : {}) })
-  persistCurrent(items)
+function loadAlignments(): AlignmentRecord[] {
+  try {
+    const raw = localStorage.getItem(LIBRARY_KEY)
+    if (!raw) return []
+    const data = JSON.parse(raw) as unknown
+    if (!Array.isArray(data)) return []
+      const records: AlignmentRecord[] = []
+    for (const entry of data) {
+      if (!entry || typeof entry !== 'object') continue
+      const e = entry as Partial<AlignmentRecord>
+      if (typeof e.id !== 'string' || typeof e.name !== 'string') continue
+      const ground = sanitizeGround(e.ground)
+      records.push({
+        id: e.id,
+        name: e.name,
+        fileName: typeof e.fileName === 'string' ? e.fileName : 'unsaved',
+        contentHash: typeof e.contentHash === 'string' ? e.contentHash : '',
+        savedAt: typeof e.savedAt === 'string' ? e.savedAt : new Date(0).toISOString(),
+        pose: sanitizePose(e.pose),
+        ground,
+        roof: sanitizeRoof(e.roof),
+        floor: sanitizeFloor(e.floor, ground),
+      })
+    }
+    return records
+  } catch {
+    return []
+  }
 }
 
 function emptySplatLabel(files: string[]) {
   return files.length
     ? `Showing public/splats/${files[0]}`
     : 'No .ply or .splat in public/splats. Upload one, or drop a file in that folder and refresh.'
+}
+
+function latestMatch(fileName: string, contentHash: string) {
+  const matches = state.alignments.filter((record) => record.fileName === fileName && record.contentHash === contentHash)
+  matches.sort((a, b) => (a.savedAt < b.savedAt ? 1 : -1))
+  return matches[0] ?? null
+}
+
+function applyRecord(record: AlignmentRecord, status: string, extra?: Partial<State>) {
+  const ground = sanitizeGround(record.ground)
+  const roof = sanitizeRoof(record.roof)
+  const floor = sanitizeFloor(record.floor, ground)
+  const splatAlign = sanitizePose(record.pose)
+  const items = syncRoofItems(followGroundResize(state.items, state.ground, ground), roof)
+  set({ ground, roof, floor, splatAlign, items, status, ...extra })
+  persistCurrent(items)
+  persistSession()
 }
 
 export function snapValue(value: number) {
@@ -270,7 +502,12 @@ export const actions = {
       set({ activePlane })
       return
     }
-    const position = projectToPlane(activePlane, selected.type, selected.position)
+    let raw = selected.position
+    if (activePlane === 'wall' && selected.plane === 'ground' && selected.type !== 'fan' && selected.type !== 'light') {
+      const y = floorToWorld(raw[0], WALL_SETBACK[selected.type], state.ground, state.floor)[1]
+      raw = [raw[0], y, raw[2]]
+    }
+    const position = projectToPlane(activePlane, selected.type, raw, { settings: settingsOf() })
     const items = state.items.map((item) => (item.id === selected.id ? { ...item, plane: activePlane, position } : item))
     set({ activePlane, items, status: `${selected.name} on the ${activePlane} plane` })
     persistCurrent(items)
@@ -296,18 +533,62 @@ export const actions = {
     if (state.dragging === dragging) return
     set({ dragging })
   },
+  setGround(patch: Partial<GroundSettings>) {
+    const ground = sanitizeGround({ ...state.ground, ...patch })
+    const floor = sanitizeFloor(state.floor, ground)
+    const items = followGroundResize(state.items, state.ground, ground)
+    set({ ground, floor, items })
+    persistCurrent(items)
+    persistSession()
+  },
+  setFloor(patch: Partial<FloorSettings>) {
+    const floor = sanitizeFloor({ ...state.floor, ...patch }, state.ground)
+    set({ floor })
+    persistSession()
+  },
+  setRoof(patch: Partial<RoofSettings>) {
+    const roof = sanitizeRoof({ ...state.roof, ...patch })
+    const items = syncRoofItems(state.items, roof)
+    set({ roof, items })
+    persistCurrent(items)
+    persistSession()
+  },
+  resetPlanes() {
+    const ground = { ...DEFAULT_GROUND }
+    const roof = { ...DEFAULT_ROOF }
+    const floor = { ...DEFAULT_FLOOR }
+    const items = syncRoofItems(state.items, roof)
+    set({ ground, roof, floor, items, status: 'Reference is 16.7 × 5 m. The new floor matches it. Ceiling is 3.12 m at 5°.' })
+    persistCurrent(items)
+    persistSession()
+  },
+  setFinishes(patch: { cabinetColor?: string; counterColor?: string }) {
+    const cabinetColor = patch.cabinetColor ? hexColor(patch.cabinetColor, state.cabinetColor) : state.cabinetColor
+    const counterColor = patch.counterColor ? hexColor(patch.counterColor, state.counterColor) : state.counterColor
+    set({ cabinetColor, counterColor })
+    persistSession()
+  },
   spawn(type: FurnitureType, extra?: { modelUrl?: string; modelName?: string }) {
     const plane = planeForNewPiece(type, state.activePlane)
     const n = state.items.length
     const x = 2 + (n % 5) * 2.8
     const z = plane === 'wall' ? 0 : 1.6 + Math.floor(n / 5) * 1.4
-    const y = plane === 'wall' ? (type === 'light' ? 1.7 : type === 'fan' ? 2.5 : 0) : plane === 'roof' ? roofHeight(z) : 0
+    const y =
+      plane === 'wall'
+        ? type === 'light'
+          ? 1.7
+          : type === 'fan'
+            ? 2.5
+            : floorToWorld(x, WALL_SETBACK[type], state.ground, state.floor)[1]
+        : plane === 'roof'
+          ? roofHeight(z, state.roof)
+          : 0
     const item: FurnitureItem = {
       id: uid(),
       type,
       name: extra?.modelName || TYPE_LABEL[type],
       plane,
-      position: projectToPlane(plane, type, [x, y, z]),
+      position: projectToPlane(plane, type, [x, y, z], { settings: settingsOf() }),
       rotationY: 0,
       modelUrl: extra?.modelUrl,
       modelName: extra?.modelName,
@@ -326,7 +607,10 @@ export const actions = {
       if (item.id !== id) return item
       const plane = patch.plane ?? item.plane
       if (patch.position || patch.plane) {
-        const position = projectToPlane(plane, item.type, patch.position ?? item.position, { prefer: options?.prefer })
+        const position = projectToPlane(plane, item.type, patch.position ?? item.position, {
+          prefer: options?.prefer,
+          settings: settingsOf(),
+        })
         if (state.selectedId === id) activePlane = plane
         return { ...item, ...patch, plane, position }
       }
@@ -350,13 +634,13 @@ export const actions = {
     state.items.forEach((item) => {
       if (item.modelUrl) URL.revokeObjectURL(item.modelUrl)
     })
-    replaceItems([], 'Cleared layout')
+    set({ items: [], selectedId: null, status: 'Cleared layout' })
+    persistCurrent([])
   },
   loadSaved(items: SavedItem[], label: string) {
-    replaceItems(
-      items.map((item) => hydrate(item)),
-      `Loaded “${label}”`,
-    )
+    const next = items.map((item) => hydrate(item, settingsOf()))
+    set({ items: next, selectedId: null, status: `Loaded “${label}”` })
+    persistCurrent(next)
   },
   loadBuiltin(id: string) {
     const preset = BUILTIN_PRESETS.find((p) => p.id === id)
@@ -411,12 +695,19 @@ export const actions = {
   },
   chooseSplatFile(name: string) {
     if (!state.splatCatalog.includes(name)) return
-    set({
+    const match = latestMatch(name, 'catalog')
+    const extra: Partial<State> = {
       splatFile: name,
       splatUpload: null,
+      splatFingerprint: '',
       splatLabel: `Showing public/splats/${name}`,
-      status: `Loading ${name}`,
-    })
+    }
+    if (match) {
+      applyRecord(match, `Restored “${match.name}” for ${name}`, extra)
+      return
+    }
+    set({ ...extra, splatAlign: { ...DEFAULT_SPLAT_ALIGN }, status: `Loading ${name}` })
+    persistSession()
   },
   loadSplatFile(file: File) {
     const kind = splatKind(file.name)
@@ -425,36 +716,124 @@ export const actions = {
       return
     }
     void file.arrayBuffer().then((buffer) => {
-      const splatUpload: SplatUpload = { id: uploadSeq++, name: file.name, bytes: new Uint8Array(buffer), kind }
+      const bytes = new Uint8Array(buffer)
+      const contentHash = fingerprintBytes(bytes)
+      const splatUpload: SplatUpload = { id: uploadSeq++, name: file.name, bytes, kind }
+      const match = latestMatch(file.name, contentHash)
+      if (match) {
+        applyRecord(match, `Restored “${match.name}” for ${file.name}`, {
+          splatUpload,
+          splatFingerprint: contentHash,
+          splatLabel: `Loading ${file.name}`,
+        })
+        return
+      }
+      const different = state.splatFingerprint !== '' && state.splatFingerprint !== contentHash
       set({
         splatUpload,
+        splatFingerprint: contentHash,
         splatLabel: `Loading ${file.name}`,
-        status: `Loading ${file.name}`,
+        status: different ? `${file.name} has no saved alignment` : `Loading ${file.name}`,
+        ...(different ? { splatAlign: { ...DEFAULT_SPLAT_ALIGN } } : {}),
       })
+      if (different) persistSession()
     })
   },
   clearSplatUpload() {
     const splatFile = state.splatFile
     set({
       splatUpload: null,
+      splatFingerprint: '',
       splatLabel: emptySplatLabel(splatFile ? [splatFile] : state.splatCatalog),
       status: splatFile ? `Showing public/splats/${splatFile}` : 'Cleared the uploaded splat',
     })
   },
   setSplatAlign(patch: Partial<SplatAlign>) {
-    const splatAlign = { ...state.splatAlign, ...patch }
-    if (patch.scale != null) splatAlign.scale = Math.min(100, Math.max(0.01, patch.scale))
+    const splatAlign = sanitizePose({ ...state.splatAlign, ...patch })
     set({ splatAlign })
-    persistAlign(splatAlign)
+    persistSession()
   },
-  saveSplatAlign() {
-    persistAlign(state.splatAlign)
-    set({ status: 'Alignment saved in this browser' })
+  saveAlignment(name: string) {
+    const trimmed = name.trim()
+    if (!trimmed) {
+      set({ status: 'Name the alignment first' })
+      return
+    }
+    const fileName = state.splatUpload?.name ?? state.splatFile ?? 'unsaved'
+    const contentHash = state.splatUpload ? state.splatFingerprint : state.splatFile ? 'catalog' : ''
+    const record: AlignmentRecord = {
+      id: uid(),
+      name: trimmed,
+      fileName,
+      contentHash,
+      savedAt: new Date().toISOString(),
+      pose: { ...state.splatAlign },
+      ground: { ...state.ground },
+      roof: { ...state.roof },
+      floor: { ...state.floor },
+    }
+    const alignments = [...state.alignments, record]
+    set({ alignments, status: `Saved “${trimmed}” in this browser` })
+    persistAlignments(alignments)
+  },
+  restoreAlignment(id: string) {
+    const record = state.alignments.find((entry) => entry.id === id)
+    if (!record) return
+    applyRecord(record, `Restored “${record.name}”`)
+  },
+  renameAlignment(id: string, name: string) {
+    const trimmed = name.trim()
+    if (!trimmed) {
+      set({ status: 'Name the alignment first' })
+      return
+    }
+    const alignments = state.alignments.map((entry) => (entry.id === id ? { ...entry, name: trimmed } : entry))
+    set({ alignments, status: `Renamed to “${trimmed}”` })
+    persistAlignments(alignments)
+  },
+  deleteAlignment(id: string) {
+    const alignments = state.alignments.filter((entry) => entry.id !== id)
+    set({ alignments, status: 'Deleted alignment' })
+    persistAlignments(alignments)
   },
   resetSplatAlign() {
     const splatAlign = { ...DEFAULT_SPLAT_ALIGN }
-    set({ splatAlign, status: 'Alignment reset' })
-    persistAlign(splatAlign)
+    set({ splatAlign, status: 'Pose reset' })
+    persistSession()
+  },
+  setGrout(patch: { groutMm?: number; groutColor?: string }) {
+    const groutMm = patch.groutMm != null ? clampNum(patch.groutMm, 0, 30, state.groutMm) : state.groutMm
+    const groutColor =
+      patch.groutColor && /^#[0-9a-fA-F]{6}$/.test(patch.groutColor) ? patch.groutColor : state.groutColor
+    set({ groutMm, groutColor })
+    persistSession()
+  },
+  setTile(tileId: string) {
+    const known = builtinTile(tileId) || state.tileUploads.some((tile) => tile.id === tileId)
+    if (!known) return
+    set({ tileId })
+    persistSession()
+  },
+  addTileUpload(file: File) {
+    if (!file.type.startsWith('image/')) {
+      set({ status: 'Use an image for the tile' })
+      return
+    }
+    if (state.tileUploads.length >= 8) {
+      set({ status: 'Eight uploaded tiles is the limit for this session' })
+      return
+    }
+    const tile: TileUpload = { id: uid(), name: file.name, url: URL.createObjectURL(file) }
+    set({ tileUploads: [...state.tileUploads, tile], tileId: tile.id, status: `Showing tile “${file.name}”` })
+  },
+  removeTileUpload(id: string) {
+    const found = state.tileUploads.find((tile) => tile.id === id)
+    if (!found) return
+    URL.revokeObjectURL(found.url)
+    const tileUploads = state.tileUploads.filter((tile) => tile.id !== id)
+    const tileId = state.tileId === id ? DEFAULT_TILE_ID : state.tileId
+    set({ tileUploads, tileId, status: 'Removed tile image' })
+    persistSession()
   },
 }
 
