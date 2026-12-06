@@ -2,25 +2,28 @@ import { TransformControls } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { FurnitureModel } from '../furniture/models'
-import { projectToPlane } from '../planes'
+import { FinishSync, FurnitureModel } from '../furniture/models'
+import { floorToWorld, projectToPlane, worldPosition } from '../planes'
+import { floorBasis, itemQuaternion, planeBasis, yawFromQuaternion } from './pose'
 import { actions, getState, interactionState, snapAngle, usePlanner } from '../store'
 import type { FurnitureItem } from '../types'
-import { INNER_SOFFIT_Y, ROOF_PITCH } from '../calib'
 
-const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 const WALL = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
-const roofNormal = new THREE.Vector3(0, 1, -Math.tan(ROOF_PITCH)).normalize()
-const ROOF = new THREE.Plane(roofNormal, -roofNormal.dot(new THREE.Vector3(0, INNER_SOFFIT_Y, 0)))
 
 const raycaster = new THREE.Raycaster()
 const ndc = new THREE.Vector2()
 const hitPoint = new THREE.Vector3()
 
 function dragPlane(item: FurnitureItem) {
+  const { ground, roof, floor } = getState()
   if (item.plane === 'wall') return WALL
-  if (item.plane === 'roof') return ROOF
-  return GROUND
+  if (item.plane === 'roof') {
+    const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(planeBasis('roof', ground, roof, floor))
+    return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(0, roof.wallHeight, 0))
+  }
+  const normal = new THREE.Vector3(0, 1, 0).applyQuaternion(floorBasis(ground, floor))
+  const origin = floorToWorld(ground.width / 2, 0, ground, floor)
+  return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(origin[0], origin[1], origin[2]))
 }
 
 function pointerOnPlane(clientX: number, clientY: number, camera: THREE.Camera, el: HTMLElement, plane: THREE.Plane) {
@@ -34,6 +37,9 @@ function pointerOnPlane(clientX: number, clientY: number, camera: THREE.Camera, 
 function ItemShell({ item }: { item: FurnitureItem }) {
   const ref = useRef<THREE.Group>(null)
   const selected = usePlanner((s) => s.selectedId === item.id)
+  const ground = usePlanner((s) => s.ground)
+  const roof = usePlanner((s) => s.roof)
+  const floor = usePlanner((s) => s.floor)
 
   useLayoutEffect(() => {
     const group = ref.current
@@ -46,9 +52,10 @@ function ItemShell({ item }: { item: FurnitureItem }) {
     const group = ref.current
     if (!group) return
     if (interactionState.gizmo && getState().selectedId === item.id) return
-    group.position.set(item.position[0], item.position[1], item.position[2])
-    group.rotation.set(0, item.rotationY, 0)
-  }, [item])
+    const world = worldPosition(item.plane, item.position, { ground, roof, floor })
+    group.position.set(world[0], world[1], world[2])
+    group.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type))
+  }, [item, ground, roof, floor])
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (getState().view !== 'orbit') return
@@ -57,11 +64,13 @@ function ItemShell({ item }: { item: FurnitureItem }) {
     if (getState().transformMode !== 'translate') return
     const point = e.ray.intersectPlane(dragPlane(item), hitPoint)
     if (!point) return
+    const { ground, roof, floor } = getState()
+    const world = worldPosition(item.plane, item.position, { ground, roof, floor })
     interactionState.pending = {
       id: item.id,
-      dx: item.position[0] - point.x,
-      dy: item.position[1] - point.y,
-      dz: item.position[2] - point.z,
+      dx: world[0] - point.x,
+      dy: world[1] - point.y,
+      dz: world[2] - point.z,
       cx: e.nativeEvent.clientX,
       cy: e.nativeEvent.clientY,
     }
@@ -105,7 +114,7 @@ function AttachedGizmo({ item }: { item: FurnitureItem }) {
     <TransformControls
       object={target}
       mode={mode}
-      space="world"
+      space={mode === 'rotate' ? 'local' : 'world'}
       size={0.8}
       showX={mode === 'translate'}
       showY={showY}
@@ -120,30 +129,42 @@ function AttachedGizmo({ item }: { item: FurnitureItem }) {
         actions.setDragging(true)
       }}
       onObjectChange={() => {
-        target.rotation.x = 0
-        target.rotation.z = 0
+        const { ground, roof, floor, snap: snapOn, snapSize: step } = getState()
         if (mode === 'rotate') {
-          target.rotation.y = snapAngle(target.rotation.y)
+          const yaw = snapAngle(yawFromQuaternion(target.quaternion, item.plane, ground, roof, floor, item.type))
+          target.quaternion.copy(itemQuaternion(item.plane, yaw, ground, roof, floor, item.type))
           return
         }
         const yMoved = Math.abs(target.position.y - dragStart.current.y)
         const zMoved = Math.abs(target.position.z - dragStart.current.z)
         const prefer = item.plane === 'roof' && yMoved > zMoved + 1e-4 ? 'y' : 'z'
-        const { snap: snapOn, snapSize: step } = getState()
-        const [x, y, z] = projectToPlane(item.plane, item.type, [target.position.x, target.position.y, target.position.z], {
+        const stored = projectToPlane(item.plane, item.type, [target.position.x, target.position.y, target.position.z], {
           snap: snapOn,
           snapSize: step,
           prefer,
+          space: 'world',
+          settings: { ground, roof, floor },
         })
-        target.position.set(x, y, z)
+        const world = worldPosition(item.plane, stored, { ground, roof, floor })
+        target.position.set(world[0], world[1], world[2])
+        target.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type))
       }}
       onMouseUp={() => {
+        const { ground, roof, floor, snap: snapOn, snapSize: step, transformMode } = getState()
+        const settings = { ground, roof, floor }
+        const stored =
+          transformMode === 'rotate'
+            ? item.position
+            : projectToPlane(item.plane, item.type, [target.position.x, target.position.y, target.position.z], {
+                snap: snapOn,
+                snapSize: step,
+                space: 'world',
+                settings,
+              })
+        const yaw = snapAngle(yawFromQuaternion(target.quaternion, item.plane, ground, roof, floor, item.type))
         interactionState.gizmo = false
         actions.setDragging(false)
-        actions.updateItem(item.id, {
-          position: [target.position.x, target.position.y, target.position.z],
-          rotationY: snapAngle(target.rotation.y),
-        })
+        actions.updateItem(item.id, { position: stored, rotationY: yaw })
       }}
     />
   )
@@ -174,21 +195,21 @@ export function Furniture() {
       if (!current) return
       const hit = pointerOnPlane(event.clientX, event.clientY, camera, el, dragPlane(current))
       if (!hit) return
-      const { snap, snapSize } = getState()
-      const [x, y, z] = projectToPlane(
+      const { snap, snapSize, ground, roof, floor } = getState()
+      const stored = projectToPlane(
         current.plane,
         current.type,
         [hit.x + drag.dx, hit.y + drag.dy, hit.z + drag.dz],
-        { snap, snapSize },
+        { snap, snapSize, space: 'world', settings: { ground, roof, floor } },
       )
       if (
-        Math.abs(current.position[0] - x) < 1e-4 &&
-        Math.abs(current.position[1] - y) < 1e-4 &&
-        Math.abs(current.position[2] - z) < 1e-4
+        Math.abs(current.position[0] - stored[0]) < 1e-4 &&
+        Math.abs(current.position[1] - stored[1]) < 1e-4 &&
+        Math.abs(current.position[2] - stored[2]) < 1e-4
       ) {
         return
       }
-      actions.updateItem(drag.id, { position: [x, y, z] })
+      actions.updateItem(drag.id, { position: stored })
     }
     const up = () => {
       interactionState.pending = null
@@ -207,6 +228,7 @@ export function Furniture() {
 
   return (
     <group name="Furniture">
+      <FinishSync />
       {items.map((item) => (
         <ItemShell key={item.id} item={item} />
       ))}

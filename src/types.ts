@@ -1,6 +1,21 @@
 export type SnapPlaneId = 'ground' | 'wall' | 'roof'
 
-export type FurnitureType = 'dining' | 'lounge' | 'kitchen' | 'planter' | 'firepit' | 'cabinet' | 'fan' | 'light' | 'custom'
+export type FurnitureType =
+  | 'dining'
+  | 'lounge'
+  | 'kitchen'
+  | 'planter'
+  | 'firepit'
+  | 'cabinet'
+  | 'cabinet60'
+  | 'cabinet80'
+  | 'wine'
+  | 'gas'
+  | 'kamado'
+  | 'sink'
+  | 'fan'
+  | 'light'
+  | 'custom'
 
 export type FurnitureItem = {
   id: string
@@ -42,7 +57,13 @@ export const TYPE_LABEL: Record<FurnitureType, string> = {
   kitchen: 'Outdoor kitchen',
   planter: 'Planter',
   firepit: 'Fire pit',
-  cabinet: 'Cabinet',
+  cabinet: 'Cabinet 60',
+  cabinet60: 'Cabinet 60',
+  cabinet80: 'Cabinet 80',
+  wine: 'Wine fridge',
+  gas: 'Gas BBQ',
+  kamado: 'Kamado',
+  sink: 'Sink',
   fan: 'Fan',
   light: 'Light',
   custom: 'Custom model',

@@ -1,7 +1,8 @@
 import { useFrame } from '@react-three/fiber'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as THREE from 'three'
+import { usePlanner } from '../store'
 import type { FurnitureType, SnapPlaneId } from '../types'
 
 const wood = new THREE.MeshStandardMaterial({ color: '#a56b43', roughness: 0.68, metalness: 0.02 })
@@ -26,18 +27,20 @@ const flameMat = new THREE.MeshStandardMaterial({
 })
 
 function Box({
+  name,
   args,
   position,
   rotation,
   material,
 }: {
+  name?: string
   args: [number, number, number]
   position: [number, number, number]
   rotation?: [number, number, number]
   material: THREE.Material
 }) {
   return (
-    <mesh position={position} rotation={rotation} material={material} castShadow receiveShadow>
+    <mesh name={name} position={position} rotation={rotation} material={material} castShadow receiveShadow>
       <boxGeometry args={args} />
     </mesh>
   )
@@ -155,28 +158,69 @@ function FirePit() {
   )
 }
 
-function Fan({ plane }: { plane: SnapPlaneId }) {
+const fanBlack = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.42, metalness: 0.55, envMapIntensity: 1.25 })
+const cabinetMat = new THREE.MeshStandardMaterial({ color: '#f3f0e8', roughness: 0.55, metalness: 0.02 })
+const counterMat = new THREE.MeshStandardMaterial({ color: '#2c2c2c', roughness: 0.38, metalness: 0.12 })
+const toeMat = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: 0.7, metalness: 0.05 })
+const handleMat = new THREE.MeshStandardMaterial({ color: '#1c1c1c', roughness: 0.35, metalness: 0.7 })
+const glassMat = new THREE.MeshStandardMaterial({
+  color: '#c5dde8',
+  transparent: true,
+  opacity: 0.38,
+  roughness: 0.05,
+  metalness: 0.05,
+})
+const bottleMat = new THREE.MeshStandardMaterial({ color: '#1e4d32', roughness: 0.35, metalness: 0.1 })
+const sinkSteel = new THREE.MeshStandardMaterial({ color: '#c5c8c6', roughness: 0.22, metalness: 0.85 })
+const ceramicMat = new THREE.MeshStandardMaterial({ color: '#2a2a28', roughness: 0.72, metalness: 0.04 })
+const bandMat = new THREE.MeshStandardMaterial({ color: '#8d9194', roughness: 0.3, metalness: 0.8 })
+
+export const FAN_ROD_M = 0.9
+export const FAN_DIAMETER_M = 1.32
+
+/** METOD base: 80 cm carcass, 8 cm legs, 2.8 cm top. Depth 60 cm, worktop 63.5 cm with the extra at the front. */
+const CARCASS_H = 0.8
+const LEG_H = 0.08
+const TOP_T = 0.028
+const DEPTH = 0.6
+const TOP_D = 0.635
+const TOP_SHIFT = (TOP_D - DEPTH) / 2
+const COUNTER_Y = LEG_H + CARCASS_H + TOP_T
+
+export function FinishSync() {
+  const cabinetColor = usePlanner((s) => s.cabinetColor)
+  const counterColor = usePlanner((s) => s.counterColor)
+  useLayoutEffect(() => {
+    cabinetMat.color.set(cabinetColor)
+    counterMat.color.set(counterColor)
+  }, [cabinetColor, counterColor])
+  return null
+}
+
+function Fan() {
   const blades = useRef<THREE.Group>(null)
   useFrame((_, dt) => {
-    if (blades.current) blades.current.rotation.y += dt * 2
+    if (blades.current) blades.current.rotation.y += dt * 1.6
   })
-  const lift = plane === 'ground' ? 0.55 : 0
+  const radius = FAN_DIAMETER_M / 2
+  const hub = 0.11
+  const bladeLen = radius - hub
   return (
-    <group position={[0, lift, 0]} name="Fan">
-      <mesh position={[0, -0.01, 0]} castShadow material={charcoal}>
-        <cylinderGeometry args={[0.09, 0.09, 0.02, 16]} />
+    <group name="Fan" userData={{ rodM: FAN_ROD_M, diameterM: FAN_DIAMETER_M }}>
+      <mesh name="FanCanopy" position={[0, -0.012, 0]} castShadow receiveShadow material={fanBlack}>
+        <cylinderGeometry args={[0.09, 0.09, 0.024, 20]} />
       </mesh>
-      <mesh position={[0, -0.16, 0]} castShadow material={charcoal}>
-        <cylinderGeometry args={[0.025, 0.025, 0.28, 8]} />
+      <mesh name="FanRod" position={[0, -FAN_ROD_M / 2, 0]} castShadow receiveShadow material={fanBlack}>
+        <cylinderGeometry args={[0.016, 0.016, FAN_ROD_M, 12]} />
       </mesh>
-      <mesh position={[0, -0.32, 0]} castShadow material={aluminum}>
-        <cylinderGeometry args={[0.12, 0.12, 0.08, 20]} />
+      <mesh name="FanMotor" position={[0, -FAN_ROD_M - 0.04, 0]} castShadow receiveShadow material={fanBlack}>
+        <cylinderGeometry args={[0.12, 0.12, 0.08, 24]} />
       </mesh>
-      <group ref={blades} position={[0, -0.3, 0]}>
+      <group ref={blades} name="FanBlades" position={[0, -FAN_ROD_M, 0]}>
         {[0, 1, 2].map((i) => (
           <group key={i} rotation={[0, (i * Math.PI * 2) / 3, 0]}>
-            <mesh position={[0.34, 0, 0]} castShadow material={wood}>
-              <boxGeometry args={[0.62, 0.018, 0.12]} />
+            <mesh position={[hub + bladeLen / 2, 0, 0]} castShadow receiveShadow material={fanBlack}>
+              <boxGeometry args={[bladeLen, 0.012, 0.14]} />
             </mesh>
           </group>
         ))}
@@ -185,14 +229,137 @@ function Fan({ plane }: { plane: SnapPlaneId }) {
   )
 }
 
-function StorageCabinet() {
+function Doors({ width }: { width: number }) {
+  const z = DEPTH / 2 + 0.008
+  const h = 0.7
+  const y = LEG_H + 0.05 + h / 2
+  if (width <= 0.62) {
+    return (
+      <group name="CabinetDoors">
+        <Box args={[width - 0.02, h, 0.016]} position={[0, y, z]} material={cabinetMat} />
+        <Box args={[0.1, 0.012, 0.014]} position={[width * 0.28, y, z + 0.012]} material={handleMat} />
+      </group>
+    )
+  }
+  const dw = (width - 0.028) / 2
   return (
-    <group name="Cabinet">
-      <Box args={[0.9, 0.92, 0.46]} position={[0, 0.46, 0]} material={cabinet} />
-      <Box args={[0.94, 0.035, 0.5]} position={[0, 0.935, 0]} material={steel} />
-      <Box args={[0.012, 0.72, 0.012]} position={[0, 0.46, 0.24]} material={aluminum} />
-      <Box args={[0.08, 0.025, 0.02]} position={[0.28, 0.5, 0.24]} material={aluminum} />
-      <Box args={[0.08, 0.025, 0.02]} position={[-0.28, 0.5, 0.24]} material={aluminum} />
+    <group name="CabinetDoors">
+      <Box args={[dw, h, 0.016]} position={[-dw / 2 - 0.004, y, z]} material={cabinetMat} />
+      <Box args={[dw, h, 0.016]} position={[dw / 2 + 0.004, y, z]} material={cabinetMat} />
+      <Box args={[0.012, 0.1, 0.014]} position={[-0.05, y, z + 0.012]} material={handleMat} />
+      <Box args={[0.012, 0.1, 0.014]} position={[0.05, y, z + 0.012]} material={handleMat} />
+    </group>
+  )
+}
+
+function WineDoor({ width }: { width: number }) {
+  const doorW = width - 0.02
+  const doorH = 0.72
+  const z = DEPTH / 2 + 0.01
+  const y = LEG_H + 0.05 + doorH / 2
+  const t = 0.018
+  return (
+    <group name="WineDoor" position={[0, y, z]}>
+      <Box args={[doorW, t * 2, t]} position={[0, doorH / 2 - t, 0]} material={cabinetMat} />
+      <Box args={[doorW, t * 2, t]} position={[0, -doorH / 2 + t, 0]} material={cabinetMat} />
+      <Box args={[t * 2, doorH, t]} position={[-doorW / 2 + t, 0, 0]} material={cabinetMat} />
+      <Box args={[t * 2, doorH, t]} position={[doorW / 2 - t, 0, 0]} material={cabinetMat} />
+      <mesh name="WineGlass" position={[0, 0, -0.002]} material={glassMat}>
+        <boxGeometry args={[doorW - 0.08, doorH - 0.1, 0.006]} />
+      </mesh>
+      {[-0.14, 0, 0.14].map((x) => (
+        <mesh key={x} name="WineBottle" position={[x, -0.08, -0.08]} material={bottleMat} castShadow>
+          <cylinderGeometry args={[0.032, 0.032, 0.26, 10]} />
+        </mesh>
+      ))}
+      <Box args={[0.09, 0.012, 0.016]} position={[doorW * 0.32, 0, 0.012]} material={handleMat} />
+    </group>
+  )
+}
+
+function GasBbq({ width }: { width: number }) {
+  const grillW = Math.min(0.62, width - 0.12)
+  return (
+    <group name="GasBbq" position={[0, COUNTER_Y, 0]}>
+      <mesh name="GasBody" position={[0, 0.08, -0.01]} castShadow material={fanBlack}>
+        <boxGeometry args={[grillW, 0.14, 0.46]} />
+      </mesh>
+      <mesh name="GasLid" position={[0, 0.18, -0.04]} castShadow material={fanBlack}>
+        <boxGeometry args={[grillW - 0.02, 0.1, 0.38]} />
+      </mesh>
+      <mesh name="GasGrate" position={[0, 0.15, 0.02]} material={bandMat}>
+        <boxGeometry args={[grillW - 0.08, 0.008, 0.32]} />
+      </mesh>
+      {[-0.16, -0.05, 0.06, 0.17].map((x) => (
+        <mesh key={x} name="GasKnob" position={[x, 0.04, 0.25]} rotation={[Math.PI / 2, 0, 0]} material={fanBlack}>
+          <cylinderGeometry args={[0.016, 0.016, 0.02, 10]} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+function Kamado() {
+  return (
+    <group name="Kamado" position={[0, COUNTER_Y, 0]}>
+      <mesh name="KamadoEgg" position={[0, 0.3, 0]} scale={[1, 1.2, 1]} castShadow material={ceramicMat}>
+        <sphereGeometry args={[0.22, 28, 20]} />
+      </mesh>
+      <mesh name="KamadoBand" position={[0, 0.3, 0]} rotation={[Math.PI / 2, 0, 0]} material={bandMat}>
+        <torusGeometry args={[0.21, 0.012, 8, 28]} />
+      </mesh>
+      <mesh name="KamadoVent" position={[0, 0.58, 0]} castShadow material={fanBlack}>
+        <cylinderGeometry args={[0.028, 0.04, 0.07, 12]} />
+      </mesh>
+    </group>
+  )
+}
+
+function SinkUnit({ width }: { width: number }) {
+  const basinW = Math.min(0.52, width - 0.16)
+  return (
+    <group name="Sink" position={[0, COUNTER_Y, 0.02]}>
+      <mesh name="SinkBasin" position={[0, -0.07, 0]} material={sinkSteel} castShadow receiveShadow>
+        <boxGeometry args={[basinW, 0.14, 0.34]} />
+      </mesh>
+      <group name="Faucet" position={[-0.06, 0.02, -0.16]}>
+        <mesh position={[0, 0.1, 0]} material={sinkSteel} castShadow>
+          <cylinderGeometry args={[0.012, 0.014, 0.2, 10]} />
+        </mesh>
+        <mesh position={[0, 0.2, 0.07]} rotation={[Math.PI / 2, 0, 0]} material={sinkSteel}>
+          <cylinderGeometry args={[0.01, 0.01, 0.14, 8]} />
+        </mesh>
+      </group>
+      <group name="Faucet" position={[0.12, 0.02, -0.16]}>
+        <mesh position={[0, 0.07, 0]} material={sinkSteel} castShadow>
+          <cylinderGeometry args={[0.01, 0.012, 0.14, 10]} />
+        </mesh>
+        <mesh position={[0, 0.14, 0.04]} rotation={[Math.PI / 2, 0, 0]} material={sinkSteel}>
+          <cylinderGeometry args={[0.008, 0.008, 0.08, 8]} />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
+function MetodCabinet({
+  name,
+  width,
+  variant,
+}: {
+  name: string
+  width: number
+  variant: 'plain' | 'wine' | 'gas' | 'kamado' | 'sink'
+}) {
+  return (
+    <group name={name} userData={{ widthM: width, depthM: DEPTH }}>
+      <Box name="Plinth" args={[width - 0.04, LEG_H, DEPTH - 0.06]} position={[0, LEG_H / 2, 0.01]} material={toeMat} />
+      <Box name="Carcass" args={[width, CARCASS_H, DEPTH]} position={[0, LEG_H + CARCASS_H / 2, 0]} material={cabinetMat} />
+      <Box name="Countertop" args={[width, TOP_T, TOP_D]} position={[0, LEG_H + CARCASS_H + TOP_T / 2, TOP_SHIFT]} material={counterMat} />
+      {variant === 'wine' ? <WineDoor width={width} /> : <Doors width={width} />}
+      {variant === 'gas' && <GasBbq width={width} />}
+      {variant === 'kamado' && <Kamado />}
+      {variant === 'sink' && <SinkUnit width={width} />}
     </group>
   )
 }
@@ -329,8 +496,13 @@ export function FurnitureModel({ type, modelUrl, plane = 'ground' }: { type: Fur
   if (type === 'lounge') return <Lounge />
   if (type === 'kitchen') return <Kitchen />
   if (type === 'planter') return <Planter />
-  if (type === 'cabinet') return <StorageCabinet />
-  if (type === 'fan') return <Fan plane={plane} />
+  if (type === 'cabinet' || type === 'cabinet60') return <MetodCabinet name="Cabinet60" width={0.6} variant="plain" />
+  if (type === 'cabinet80') return <MetodCabinet name="Cabinet80" width={0.8} variant="plain" />
+  if (type === 'wine') return <MetodCabinet name="WineFridge" width={0.6} variant="wine" />
+  if (type === 'gas') return <MetodCabinet name="GasBbqCabinet" width={0.8} variant="gas" />
+  if (type === 'kamado') return <MetodCabinet name="KamadoCabinet" width={0.8} variant="kamado" />
+  if (type === 'sink') return <MetodCabinet name="SinkCabinet" width={0.8} variant="sink" />
+  if (type === 'fan') return <Fan />
   if (type === 'light') return <Light plane={plane} />
   return <FirePit />
 }

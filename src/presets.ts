@@ -52,7 +52,23 @@ export function parseLayout(data: unknown): { name: string; items: SavedItem[] }
   return { name, items }
 }
 
-const TYPES = new Set(['dining', 'lounge', 'kitchen', 'planter', 'firepit', 'cabinet', 'fan', 'light', 'custom'])
+const TYPES = new Set([
+  'dining',
+  'lounge',
+  'kitchen',
+  'planter',
+  'firepit',
+  'cabinet',
+  'cabinet60',
+  'cabinet80',
+  'wine',
+  'gas',
+  'kamado',
+  'sink',
+  'fan',
+  'light',
+  'custom',
+])
 
 function coerceItem(entry: unknown, index: number): SavedItem {
   if (!entry || typeof entry !== 'object') throw new Error(`Item ${index + 1} is not an object`)

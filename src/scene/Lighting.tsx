@@ -26,21 +26,22 @@ export function Lighting({ hour }: { hour: number }) {
         intensity={intensity}
         color={warm ? '#ffb06a' : '#fff3df'}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[4096, 4096]}
         shadow-bias={-0.00025}
         shadow-normalBias={0.04}
         shadow-camera-near={1}
         shadow-camera-far={100}
-        shadow-camera-left={-20}
-        shadow-camera-right={20}
-        shadow-camera-top={20}
-        shadow-camera-bottom={-20}
+        shadow-camera-left={-22}
+        shadow-camera-right={22}
+        shadow-camera-top={22}
+        shadow-camera-bottom={-22}
       />
       <primitive object={target} />
-      <Environment frames={1} resolution={256}>
-        <Lightformer intensity={2.2} position={[8, 8, 10]} scale={[18, 8, 1]} color="#ffffff" />
-        <Lightformer intensity={0.8} position={[-6, 4, -4]} scale={[8, 4, 1]} color="#d7e4f5" />
-        <Lightformer intensity={0.5} position={[18, 3, 6]} scale={[6, 3, 1]} color="#fff0d2" />
+      <Environment frames={1} resolution={512}>
+        <Lightformer intensity={2.4} position={[8, 8, 10]} scale={[18, 8, 1]} color="#ffffff" />
+        <Lightformer intensity={1.1} position={[-6, 4, -4]} scale={[10, 6, 1]} color="#d7e4f5" />
+        <Lightformer intensity={0.7} position={[18, 3, 6]} scale={[8, 4, 1]} color="#fff0d2" />
+        <Lightformer intensity={0.45} position={[8, 2, 14]} scale={[16, 3, 1]} color="#f3efe4" />
       </Environment>
     </>
   )

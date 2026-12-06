@@ -1,49 +1,16 @@
 import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useEffect, useRef } from 'react'
-import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import * as THREE from 'three'
-import { actions, exportApi, usePlanner } from '../store'
+import { usePlanner } from '../store'
 import { Furniture } from './Furniture'
 import { Ground } from './Ground'
-import { House } from './House'
 import { Lighting } from './Lighting'
-import { Pergola } from './Pergola'
-import { Site } from './Site'
 import { SnapPlanes } from './SnapPlanes'
 import { SplatField } from './SplatField'
 
 const ORBIT_TARGET: [number, number, number] = [8.35, 1.2, 2.2]
 const TOP_TARGET: [number, number, number] = [8.35, 0, 2.5]
-
-function exportGroup(group: THREE.Object3D | null) {
-  if (!group) {
-    actions.setStatus('Scene is not ready to export')
-    return
-  }
-  const exporter = new GLTFExporter()
-  exporter.parse(
-    group,
-    (result) => {
-      const binary = result instanceof ArrayBuffer
-      const blob = new Blob([binary ? new Uint8Array(result) : JSON.stringify(result)], {
-        type: binary ? 'model/gltf-binary' : 'model/gltf+json',
-      })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'patio-layout.glb'
-      link.click()
-      URL.revokeObjectURL(url)
-      actions.setStatus('Exported patio-layout.glb')
-    },
-    (error) => {
-      console.error(error)
-      actions.setStatus('Export failed')
-    },
-    { binary: true },
-  )
-}
 
 function OrbitRig({ top }: { top: boolean }) {
   const { camera } = useThree()
@@ -155,15 +122,6 @@ function isTyping(target: EventTarget | null) {
 export function Experience() {
   const hour = usePlanner((s) => s.hour)
   const view = usePlanner((s) => s.view)
-  const hasSplat = usePlanner((s) => s.splatUpload != null || s.splatFile != null)
-  const exportRoot = useRef<THREE.Group>(null)
-
-  useEffect(() => {
-    exportApi.run = () => exportGroup(exportRoot.current)
-    return () => {
-      exportApi.run = null
-    }
-  }, [])
 
   return (
     <>
@@ -173,12 +131,7 @@ export function Experience() {
       <SplatField />
       <Ground />
       <SnapPlanes />
-      <House />
-      {hasSplat ? null : <Site />}
-      <group ref={exportRoot} name="PergolaAndFurniture">
-        <Pergola />
-        <Furniture />
-      </group>
+      <Furniture />
       {view === 'walk' ? <Walker /> : <OrbitRig top={view === 'top'} />}
     </>
   )
