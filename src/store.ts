@@ -1,12 +1,17 @@
 import { useSyncExternalStore } from 'react'
 import {
+  DEFAULT_FLOOR,
   DEFAULT_GROUND,
   DEFAULT_ROOF,
+  WALL_SETBACK,
+  floorToWorld,
   planeForNewPiece,
   projectToPlane,
   roofHeight,
+  sanitizeFloor,
   sanitizeGround,
   sanitizeRoof,
+  type FloorSettings,
   type GroundSettings,
   type PlaneSettings,
   type RoofSettings,
@@ -52,6 +57,7 @@ export type AlignmentRecord = {
   pose: SplatAlign
   ground: GroundSettings
   roof: RoofSettings
+  floor: FloorSettings
 }
 
 export type TileUpload = {
@@ -74,14 +80,19 @@ export const DEFAULT_SPLAT_ALIGN: SplatAlign = {
 export const DEFAULT_GROUT_MM = 4
 export const DEFAULT_GROUT_COLOR = '#c8bfb2'
 export const DEFAULT_TILE_ID = 'sandstone'
+export const DEFAULT_CABINET_COLOR = '#f3f0e8'
+export const DEFAULT_COUNTER_COLOR = '#2c2c2c'
 
 type Session = {
   pose: SplatAlign
   ground: GroundSettings
   roof: RoofSettings
+  floor: FloorSettings
   groutMm: number
   groutColor: string
   tileId: string
+  cabinetColor: string
+  counterColor: string
 }
 
 type State = {
@@ -108,11 +119,14 @@ type State = {
   splatLabel: string
   ground: GroundSettings
   roof: RoofSettings
+  floor: FloorSettings
   alignments: AlignmentRecord[]
   groutMm: number
   groutColor: string
   tileId: string
   tileUploads: TileUpload[]
+  cabinetColor: string
+  counterColor: string
 }
 
 const interaction = {
@@ -149,11 +163,14 @@ let state: State = {
   splatLabel: 'Looking for a splat…',
   ground: session.ground,
   roof: session.roof,
+  floor: session.floor,
   alignments: loadAlignments(),
   groutMm: session.groutMm,
   groutColor: session.groutColor,
   tileId: session.tileId,
   tileUploads: [],
+  cabinetColor: session.cabinetColor,
+  counterColor: session.counterColor,
 }
 
 const listeners = new Set<() => void>()
@@ -186,8 +203,16 @@ function uid() {
   return crypto.randomUUID()
 }
 
-function settingsOf(ground: GroundSettings = state.ground, roof: RoofSettings = state.roof): PlaneSettings {
-  return { ground, roof }
+function settingsOf(
+  ground: GroundSettings = state.ground,
+  roof: RoofSettings = state.roof,
+  floor: FloorSettings = state.floor,
+): PlaneSettings {
+  return { ground, roof, floor }
+}
+
+function hexColor(value: unknown, fallback: string) {
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback
 }
 
 export function toSaved(items: FurnitureItem[]): SavedItem[] {
@@ -297,9 +322,12 @@ function persistSession() {
       pose: state.splatAlign,
       ground: state.ground,
       roof: state.roof,
+      floor: state.floor,
       groutMm: state.groutMm,
       groutColor: state.groutColor,
       tileId: builtinTile(state.tileId) ? state.tileId : DEFAULT_TILE_ID,
+      cabinetColor: state.cabinetColor,
+      counterColor: state.counterColor,
     }
     localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
   } catch {
@@ -320,7 +348,7 @@ function loadCurrent(planes: Session): FurnitureItem[] {
     const raw = localStorage.getItem(CURRENT_KEY)
     if (!raw) return []
     const parsed = parseLayout(JSON.parse(raw))
-    const settings = { ground: planes.ground, roof: planes.roof }
+    const settings = { ground: planes.ground, roof: planes.roof, floor: planes.floor }
     return syncRoofItems(
       parsed.items.map((item) => hydrate(item, settings)),
       planes.roof,
@@ -347,22 +375,28 @@ function loadSession(): Session {
     pose: { ...DEFAULT_SPLAT_ALIGN },
     ground: { ...DEFAULT_GROUND },
     roof: { ...DEFAULT_ROOF },
+    floor: { ...DEFAULT_FLOOR },
     groutMm: DEFAULT_GROUT_MM,
     groutColor: DEFAULT_GROUT_COLOR,
     tileId: DEFAULT_TILE_ID,
+    cabinetColor: DEFAULT_CABINET_COLOR,
+    counterColor: DEFAULT_COUNTER_COLOR,
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY)
     if (raw) {
       const data = JSON.parse(raw) as Partial<Session>
-      const color = typeof data.groutColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.groutColor) ? data.groutColor : base.groutColor
+      const ground = sanitizeGround(data.ground)
       return {
         pose: sanitizePose(data.pose),
-        ground: sanitizeGround(data.ground),
+        ground,
         roof: sanitizeRoof(data.roof),
+        floor: sanitizeFloor(data.floor, ground),
         groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
-        groutColor: color,
+        groutColor: hexColor(data.groutColor, base.groutColor),
         tileId: builtinTile(String(data.tileId)) ? String(data.tileId) : DEFAULT_TILE_ID,
+        cabinetColor: hexColor(data.cabinetColor, base.cabinetColor),
+        counterColor: hexColor(data.counterColor, base.counterColor),
       }
     }
   } catch {
@@ -383,11 +417,12 @@ function loadAlignments(): AlignmentRecord[] {
     if (!raw) return []
     const data = JSON.parse(raw) as unknown
     if (!Array.isArray(data)) return []
-    const records: AlignmentRecord[] = []
+      const records: AlignmentRecord[] = []
     for (const entry of data) {
       if (!entry || typeof entry !== 'object') continue
       const e = entry as Partial<AlignmentRecord>
       if (typeof e.id !== 'string' || typeof e.name !== 'string') continue
+      const ground = sanitizeGround(e.ground)
       records.push({
         id: e.id,
         name: e.name,
@@ -395,8 +430,9 @@ function loadAlignments(): AlignmentRecord[] {
         contentHash: typeof e.contentHash === 'string' ? e.contentHash : '',
         savedAt: typeof e.savedAt === 'string' ? e.savedAt : new Date(0).toISOString(),
         pose: sanitizePose(e.pose),
-        ground: sanitizeGround(e.ground),
+        ground,
         roof: sanitizeRoof(e.roof),
+        floor: sanitizeFloor(e.floor, ground),
       })
     }
     return records
@@ -420,9 +456,10 @@ function latestMatch(fileName: string, contentHash: string) {
 function applyRecord(record: AlignmentRecord, status: string, extra?: Partial<State>) {
   const ground = sanitizeGround(record.ground)
   const roof = sanitizeRoof(record.roof)
+  const floor = sanitizeFloor(record.floor, ground)
   const splatAlign = sanitizePose(record.pose)
   const items = syncRoofItems(followGroundResize(state.items, state.ground, ground), roof)
-  set({ ground, roof, splatAlign, items, status, ...extra })
+  set({ ground, roof, floor, splatAlign, items, status, ...extra })
   persistCurrent(items)
   persistSession()
 }
@@ -465,7 +502,12 @@ export const actions = {
       set({ activePlane })
       return
     }
-    const position = projectToPlane(activePlane, selected.type, selected.position, { settings: settingsOf() })
+    let raw = selected.position
+    if (activePlane === 'wall' && selected.plane === 'ground' && selected.type !== 'fan' && selected.type !== 'light') {
+      const y = floorToWorld(raw[0], WALL_SETBACK[selected.type], state.ground, state.floor)[1]
+      raw = [raw[0], y, raw[2]]
+    }
+    const position = projectToPlane(activePlane, selected.type, raw, { settings: settingsOf() })
     const items = state.items.map((item) => (item.id === selected.id ? { ...item, plane: activePlane, position } : item))
     set({ activePlane, items, status: `${selected.name} on the ${activePlane} plane` })
     persistCurrent(items)
@@ -493,9 +535,15 @@ export const actions = {
   },
   setGround(patch: Partial<GroundSettings>) {
     const ground = sanitizeGround({ ...state.ground, ...patch })
+    const floor = sanitizeFloor(state.floor, ground)
     const items = followGroundResize(state.items, state.ground, ground)
-    set({ ground, items })
+    set({ ground, floor, items })
     persistCurrent(items)
+    persistSession()
+  },
+  setFloor(patch: Partial<FloorSettings>) {
+    const floor = sanitizeFloor({ ...state.floor, ...patch }, state.ground)
+    set({ floor })
     persistSession()
   },
   setRoof(patch: Partial<RoofSettings>) {
@@ -508,9 +556,16 @@ export const actions = {
   resetPlanes() {
     const ground = { ...DEFAULT_GROUND }
     const roof = { ...DEFAULT_ROOF }
+    const floor = { ...DEFAULT_FLOOR }
     const items = syncRoofItems(state.items, roof)
-    set({ ground, roof, items, status: 'Planes reset to the 16.7 × 5 m, 5° flyover' })
+    set({ ground, roof, floor, items, status: 'Reference is 16.7 × 5 m. The new floor matches it. Ceiling is 3.12 m at 5°.' })
     persistCurrent(items)
+    persistSession()
+  },
+  setFinishes(patch: { cabinetColor?: string; counterColor?: string }) {
+    const cabinetColor = patch.cabinetColor ? hexColor(patch.cabinetColor, state.cabinetColor) : state.cabinetColor
+    const counterColor = patch.counterColor ? hexColor(patch.counterColor, state.counterColor) : state.counterColor
+    set({ cabinetColor, counterColor })
     persistSession()
   },
   spawn(type: FurnitureType, extra?: { modelUrl?: string; modelName?: string }) {
@@ -518,7 +573,16 @@ export const actions = {
     const n = state.items.length
     const x = 2 + (n % 5) * 2.8
     const z = plane === 'wall' ? 0 : 1.6 + Math.floor(n / 5) * 1.4
-    const y = plane === 'wall' ? (type === 'light' ? 1.7 : type === 'fan' ? 2.5 : 0) : plane === 'roof' ? roofHeight(z, state.roof) : 0
+    const y =
+      plane === 'wall'
+        ? type === 'light'
+          ? 1.7
+          : type === 'fan'
+            ? 2.5
+            : floorToWorld(x, WALL_SETBACK[type], state.ground, state.floor)[1]
+        : plane === 'roof'
+          ? roofHeight(z, state.roof)
+          : 0
     const item: FurnitureItem = {
       id: uid(),
       type,
@@ -706,6 +770,7 @@ export const actions = {
       pose: { ...state.splatAlign },
       ground: { ...state.ground },
       roof: { ...state.roof },
+      floor: { ...state.floor },
     }
     const alignments = [...state.alignments, record]
     set({ alignments, status: `Saved “${trimmed}” in this browser` })

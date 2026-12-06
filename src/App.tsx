@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber'
 import { useEffect } from 'react'
 import * as THREE from 'three'
 import { formatHour, sunAngles } from './calib'
+import { floorSize } from './planes'
 import { Experience } from './scene/Experience'
 import { actions, getState, usePlanner } from './store'
 import { Sidebar } from './ui/Sidebar'
@@ -13,7 +14,9 @@ export function App() {
   const activePlane = usePlanner((s) => s.activePlane)
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
+  const floor = usePlanner((s) => s.floor)
   const sun = sunAngles(hour)
+  const slab = floorSize(ground, floor)
 
   useEffect(() => {
     let cancelled = false
@@ -70,7 +73,7 @@ export function App() {
         </Canvas>
         <div className="hud">
           <strong>
-            {ground.width.toFixed(1)} m × {ground.depth.toFixed(1)} m · {roof.slopeDeg.toFixed(1)}° flyover
+            Reference {ground.width.toFixed(1)} × {ground.depth.toFixed(1)} m · floor {slab.width.toFixed(1)} × {slab.depth.toFixed(1)} m · ceiling {roof.slopeDeg.toFixed(1)}°
           </strong>
           <span>
             {formatHour(hour)} · elev {sun.elevDeg.toFixed(0)}° · {view === 'orbit' ? 'Orbit' : view === 'walk' ? 'Walk, eye 1.7 m' : 'Top'}

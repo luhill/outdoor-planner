@@ -1,27 +1,55 @@
 import * as THREE from 'three'
-import type { GroundSettings, RoofSettings } from '../planes'
-import type { SnapPlaneId } from '../types'
+import type { FloorSettings, GroundSettings, RoofSettings } from '../planes'
+import type { FurnitureType, SnapPlaneId } from '../types'
 
 const DEG = Math.PI / 180
 const UP = new THREE.Vector3(0, 1, 0)
 
-/** Orientation of the snap plane. Local +Y is the plane normal. */
-export function planeBasis(plane: SnapPlaneId, ground: GroundSettings, roof: RoofSettings) {
+/** Reference ground orientation. Local +Y is the reference normal. */
+export function referenceBasis(ground: GroundSettings) {
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(ground.pitchDeg * DEG, 0, ground.rollDeg * DEG, 'XYZ'))
+}
+
+/** New floor: reference tilt, then the floor's own pitch about the back edge. */
+export function floorBasis(ground: GroundSettings, floor: FloorSettings) {
+  const pitch = new THREE.Quaternion().setFromEuler(new THREE.Euler(floor.pitchDeg * DEG, 0, 0, 'XYZ'))
+  return referenceBasis(ground).multiply(pitch)
+}
+
+/** Orientation of the snap plane. Local +Y is the plane normal. Ground means the new floor. */
+export function planeBasis(plane: SnapPlaneId, ground: GroundSettings, roof: RoofSettings, floor: FloorSettings) {
   const q = new THREE.Quaternion()
-  if (plane === 'ground') {
-    q.setFromEuler(new THREE.Euler(ground.pitchDeg * DEG, 0, ground.rollDeg * DEG, 'XYZ'))
-  } else if (plane === 'roof') {
-    q.setFromEuler(new THREE.Euler(-roof.slopeDeg * DEG, 0, 0, 'XYZ'))
-  }
+  if (plane === 'ground') return floorBasis(ground, floor)
+  if (plane === 'roof') q.setFromEuler(new THREE.Euler(-roof.slopeDeg * DEG, 0, 0, 'XYZ'))
   return q
 }
 
-export function itemQuaternion(plane: SnapPlaneId, rotationY: number, ground: GroundSettings, roof: RoofSettings) {
-  const yaw = new THREE.Quaternion().setFromAxisAngle(UP, rotationY)
-  return planeBasis(plane, ground, roof).multiply(yaw)
+export function hangsPlumb(type: FurnitureType | undefined, plane: SnapPlaneId) {
+  return type === 'fan' && plane === 'roof'
 }
 
-export function yawFromQuaternion(q: THREE.Quaternion, plane: SnapPlaneId, ground: GroundSettings, roof: RoofSettings) {
-  const local = planeBasis(plane, ground, roof).invert().multiply(q)
+export function itemQuaternion(
+  plane: SnapPlaneId,
+  rotationY: number,
+  ground: GroundSettings,
+  roof: RoofSettings,
+  floor: FloorSettings,
+  type?: FurnitureType,
+) {
+  const yaw = new THREE.Quaternion().setFromAxisAngle(UP, rotationY)
+  if (hangsPlumb(type, plane)) return yaw
+  return planeBasis(plane, ground, roof, floor).multiply(yaw)
+}
+
+export function yawFromQuaternion(
+  q: THREE.Quaternion,
+  plane: SnapPlaneId,
+  ground: GroundSettings,
+  roof: RoofSettings,
+  floor: FloorSettings,
+  type?: FurnitureType,
+) {
+  if (hangsPlumb(type, plane)) return new THREE.Euler().setFromQuaternion(q, 'YXZ').y
+  const local = planeBasis(plane, ground, roof, floor).clone().invert().multiply(q)
   return new THREE.Euler().setFromQuaternion(local, 'YXZ').y
 }

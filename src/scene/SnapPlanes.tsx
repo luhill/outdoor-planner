@@ -31,27 +31,36 @@ export function GuideFill({ width, height, fill, edge, opacity }: { width: numbe
   )
 }
 
-/** Semi-transparent wall and roof guides. The ground guide lives on the tiled slab. They are not clickable. */
+/** Reference planes only: the alignment ground, the wall, and the ceiling. They are not clickable. */
 export function SnapPlanes() {
+  const showGround = usePlanner((s) => s.showGround)
   const showWall = usePlanner((s) => s.showWall)
   const showRoof = usePlanner((s) => s.showRoof)
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
   const slope = (roof.slopeDeg * Math.PI) / 180
   const sheet = sheetLength(ground.depth, roof)
+  const pitch = (ground.pitchDeg * Math.PI) / 180
+  const roll = (ground.rollDeg * Math.PI) / 180
 
   return (
     <group name="SnapPlanes">
+      {showGround && (
+        <group name="ReferenceGround" position={[ground.width / 2, 0, 0]} rotation={[pitch, 0, roll]}>
+          <group name="GroundGuide" position={[0, 0.004, ground.depth / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+            <GuideFill width={ground.width} height={ground.depth} fill="#1f8f5a" edge="#0c5a32" opacity={0.28} />
+          </group>
+        </group>
+      )}
       {showWall && (
-        <group name="WallGuide" position={[ground.width / 2, roof.wallHeight / 2, 0.08]}>
-          <GuideFill width={ground.width} height={roof.wallHeight} fill="#2f74d0" edge="#123a78" opacity={0.42} />
+        <group name="WallGuide" position={[ground.width / 2, roof.wallHeight / 2, 0.04]}>
+          <GuideFill width={ground.width} height={roof.wallHeight} fill="#2f74d0" edge="#123a78" opacity={0.35} />
         </group>
       )}
       {showRoof && (
-        <group name="RoofGuide" position={[ground.width / 2, roof.wallHeight, 0]} rotation={[-slope, 0, 0]}>
-          {/* Just above the sheet so the slope reads from the planning camera. Snap height stays on the soffit. */}
-          <group position={[0, 0.14, sheet / 2]} rotation={[Math.PI / 2, 0, 0]}>
-            <GuideFill width={ground.width} height={sheet} fill="#e39b2d" edge="#8a4e08" opacity={0.4} />
+        <group name="CeilingGuide" position={[ground.width / 2, roof.wallHeight, 0]} rotation={[-slope, 0, 0]}>
+          <group position={[0, 0.02, sheet / 2]} rotation={[Math.PI / 2, 0, 0]}>
+            <GuideFill width={ground.width} height={sheet} fill="#e39b2d" edge="#8a4e08" opacity={0.32} />
           </group>
         </group>
       )}

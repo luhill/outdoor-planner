@@ -1,16 +1,16 @@
 import { useRef, useState } from 'react'
 import { formatHour, sunAngles } from '../calib'
-import { roofHeight, worldPosition } from '../planes'
+import { floorSize, roofHeight, worldPosition } from '../planes'
 import { BUILTIN_PRESETS } from '../presets'
 import { actions, exportApi, usePlanner, type AlignmentRecord } from '../store'
 import { BUILTIN_TILES } from '../textures'
 import { TYPE_LABEL, type FurnitureType, type SnapPlaneId } from '../types'
 
-const CATALOG: FurnitureType[] = ['dining', 'lounge', 'kitchen', 'cabinet', 'planter', 'firepit', 'fan', 'light']
+const CATALOG: FurnitureType[] = ['cabinet60', 'cabinet80', 'wine', 'gas', 'kamado', 'sink', 'fan', 'light', 'dining', 'lounge', 'planter', 'firepit']
 const PLANES: { id: SnapPlaneId; label: string }[] = [
-  { id: 'ground', label: 'Ground' },
+  { id: 'ground', label: 'Floor' },
   { id: 'wall', label: 'Wall' },
-  { id: 'roof', label: 'Roof' },
+  { id: 'roof', label: 'Ceiling' },
 ]
 
 export function Sidebar() {
@@ -31,6 +31,9 @@ export function Sidebar() {
   const splatLabel = usePlanner((s) => s.splatLabel)
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
+  const floor = usePlanner((s) => s.floor)
+  const cabinetColor = usePlanner((s) => s.cabinetColor)
+  const counterColor = usePlanner((s) => s.counterColor)
   const groutMm = usePlanner((s) => s.groutMm)
   const groutColor = usePlanner((s) => s.groutColor)
   const tileId = usePlanner((s) => s.tileId)
@@ -46,9 +49,10 @@ export function Sidebar() {
   const tileInput = useRef<HTMLInputElement>(null)
   const selected = items.find((item) => item.id === selectedId) ?? null
   const sun = sunAngles(hour)
-  const planes = { ground, roof }
+  const planes = { ground, roof, floor }
   const outerSoffit = roofHeight(ground.depth, roof)
   const rise = outerSoffit - roof.wallHeight
+  const newFloor = floorSize(ground, floor)
   const tileName = BUILTIN_TILES.find((tile) => tile.id === tileId)?.name ?? tileUploads.find((tile) => tile.id === tileId)?.name ?? 'Tile'
 
   return (
@@ -56,7 +60,7 @@ export function Sidebar() {
       <header className="brand">
         <p className="eyebrow">Outdoor planner</p>
         <h1>Patio</h1>
-        <p className="lede">Flyover pergola. Defaults 16.7 × 5.0 m, 5° up toward the yard. 1 unit is 1 m.</p>
+        <p className="lede">The splat is the room. Planes are guides. 1 unit is 1 m.</p>
       </header>
 
       <section>
@@ -118,7 +122,7 @@ export function Sidebar() {
       </section>
 
       <section>
-        <h2>Snap planes</h2>
+        <h2>Reference planes</h2>
         <div className="row">
           {PLANES.map((plane) => (
             <button key={plane.id} type="button" data-testid={`plane-${plane.id}`} className={activePlane === plane.id ? 'on' : ''} onClick={() => actions.setActivePlane(plane.id)}>
@@ -126,6 +130,7 @@ export function Sidebar() {
             </button>
           ))}
         </div>
+        <p className="note">Reference ground. Match this rectangle to the floor in the splat.</p>
         <div className="grid2">
           <NumberField label="Width (m)" testId="ground-width" step={0.1} min={2} max={40} value={ground.width} onChange={(width) => actions.setGround({ width })} />
           <NumberField label="Depth (m)" testId="ground-depth" step={0.1} min={1} max={30} value={ground.depth} onChange={(depth) => actions.setGround({ depth })} />
@@ -134,8 +139,21 @@ export function Sidebar() {
           <NumberField label="Pitch (°)" testId="ground-pitch" step={0.1} min={-12} max={12} value={ground.pitchDeg} onChange={(pitchDeg) => actions.setGround({ pitchDeg })} />
           <NumberField label="Roll (°)" testId="ground-roll" step={0.1} min={-12} max={12} value={ground.rollDeg} onChange={(rollDeg) => actions.setGround({ rollDeg })} />
         </div>
+        <p className="note">New floor. Offsets from that reference. Positive left and right pull the sides in. Positive front pulls the yard edge back. Tiles sit only here.</p>
+        <div className="grid3">
+          <NumberField label="Left (m)" testId="floor-left" step={0.05} min={-8} max={20} value={floor.left} onChange={(left) => actions.setFloor({ left })} />
+          <NumberField label="Right (m)" testId="floor-right" step={0.05} min={-8} max={20} value={floor.right} onChange={(right) => actions.setFloor({ right })} />
+          <NumberField label="Front (m)" testId="floor-front" step={0.05} min={-8} max={20} value={floor.front} onChange={(front) => actions.setFloor({ front })} />
+        </div>
         <div className="grid2">
-          <NumberField label="Roof at wall (m)" testId="roof-height" step={0.01} min={1.5} max={8} value={roof.wallHeight} onChange={(wallHeight) => actions.setRoof({ wallHeight })} />
+          <NumberField label="Height (m)" testId="floor-height" step={0.01} min={-1.5} max={1.5} value={floor.height} onChange={(height) => actions.setFloor({ height })} />
+          <NumberField label="Floor pitch (°)" testId="floor-pitch" step={0.1} min={-12} max={12} value={floor.pitchDeg} onChange={(pitchDeg) => actions.setFloor({ pitchDeg })} />
+        </div>
+        <p className="note" data-testid="floor-size">
+          New floor {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m, {floor.height.toFixed(2)} m above the reference back edge.
+        </p>
+        <div className="grid2">
+          <NumberField label="Ceiling at wall (m)" testId="roof-height" step={0.01} min={1.5} max={8} value={roof.wallHeight} onChange={(wallHeight) => actions.setRoof({ wallHeight })} />
           <NumberField label="Slope (°)" testId="roof-slope" step={0.1} min={-10} max={30} value={roof.slopeDeg} onChange={(slopeDeg) => actions.setRoof({ slopeDeg })} />
         </div>
         <button type="button" className="ghost" data-testid="reset-planes" onClick={() => actions.resetPlanes()}>
@@ -143,7 +161,7 @@ export function Sidebar() {
         </button>
         <label className="check">
           <input data-testid="guide-ground" type="checkbox" checked={showGround} onChange={(e) => actions.setGuide('ground', e.target.checked)} />
-          Ground guide · {ground.width.toFixed(1)} × {ground.depth.toFixed(1)} m
+          Reference ground · {ground.width.toFixed(1)} × {ground.depth.toFixed(1)} m
         </label>
         <label className="check">
           <input data-testid="guide-wall" type="checkbox" checked={showWall} onChange={(e) => actions.setGuide('wall', e.target.checked)} />
@@ -151,21 +169,21 @@ export function Sidebar() {
         </label>
         <label className="check">
           <input data-testid="guide-roof" type="checkbox" checked={showRoof} onChange={(e) => actions.setGuide('roof', e.target.checked)} />
-          Roof guide · {roof.slopeDeg.toFixed(1)}°
+          Ceiling guide · {roof.slopeDeg.toFixed(1)}°
         </label>
         <label className="check">
           <input type="checkbox" checked={showGrid} onChange={(e) => actions.setGrid(e.target.checked)} />
           1 m grid
         </label>
         <p className="note">
-          Soffit is {roof.wallHeight.toFixed(2)} m at the wall and {outerSoffit.toFixed(2)} m at the outer edge. Pitch and roll tip the slab a few degrees for drainage. Pieces on the patio keep their place on the rectangle when it is resized, and they tip with it. Fans and lights hang from the roof.
+          Ceiling is {roof.wallHeight.toFixed(2)} m at the wall and {outerSoffit.toFixed(2)} m at the outer edge. Fans hang straight down from it. Cabinets sit on the new floor or against the wall.
         </p>
       </section>
 
       <section>
         <h2>Floor tiles</h2>
         <p className="note" data-testid="tile-current">
-          Showing {tileName}. 60 cm tiles across the slab.
+          Showing {tileName}. 60 cm tiles on the new floor only.
         </p>
         <div className="swatches">
           {BUILTIN_TILES.map((tile) => (
@@ -225,6 +243,17 @@ export function Sidebar() {
 
       <section>
         <h2>Furniture</h2>
+        <div className="grid2">
+          <label className="field">
+            Cabinet color
+            <input data-testid="cabinet-color" type="color" value={cabinetColor} onChange={(e) => actions.setFinishes({ cabinetColor: e.target.value })} />
+          </label>
+          <label className="field">
+            Countertop color
+            <input data-testid="counter-color" type="color" value={counterColor} onChange={(e) => actions.setFinishes({ counterColor: e.target.value })} />
+          </label>
+        </div>
+        <p className="note">One cabinet color and one countertop color for every unit. 60 cm and 80 cm METOD bases, 60 cm deep.</p>
         <div className="catalog">
           {CATALOG.map((type) => (
             <button key={type} type="button" data-testid={`spawn-${type}`} onClick={() => actions.spawn(type)}>
@@ -267,7 +296,7 @@ export function Sidebar() {
             <option value={0.5}>0.50 m</option>
           </select>
         </label>
-        <p className="note">Drag a piece, or use the arrows. Ground moves on the slab. Wall moves on X/Y. Roof moves on X/Z, and Y slides along the slope. Rotation is around the plane normal, in 15° steps when snap is on.</p>
+        <p className="note">Drag a piece, or use the arrows. Floor moves on the new tiled floor. Wall moves on X/Y. Ceiling moves on X/Z, and Y slides along the slope. A fan on the ceiling stays plumb. Rotation is around vertical for a fan, otherwise around the plane normal, in 15° steps when snap is on.</p>
       </section>
 
       <section>
@@ -359,7 +388,7 @@ export function Sidebar() {
           <input type="range" min={6} max={18} step={0.25} value={hour} onChange={(e) => actions.setHour(Number(e.target.value))} />
         </label>
         <p className="note">
-          Sun elevation {sun.elevDeg.toFixed(0)}°, azimuth {sun.azDeg.toFixed(0)}° (0° is from the yard). The roof rises {roof.slopeDeg.toFixed(1)}° toward +Z, about {rise.toFixed(2)} m over {ground.depth.toFixed(1)} m.
+          Sun elevation {sun.elevDeg.toFixed(0)}°, azimuth {sun.azDeg.toFixed(0)}° (0° is from the yard). The ceiling rises {roof.slopeDeg.toFixed(1)}° toward +Z, about {rise.toFixed(2)} m over {ground.depth.toFixed(1)} m.
         </p>
         <div className="row">
           <button type="button" className={view === 'orbit' ? 'on' : ''} onClick={() => actions.setView('orbit')}>
@@ -379,7 +408,7 @@ export function Sidebar() {
         <button type="button" className="export" onClick={() => exportApi.run?.() ?? actions.setStatus('Scene is still starting')}>
           Export Scene (.GLB)
         </button>
-        <p className="note">Exports the pergola and the furniture. The house and the splat stay in the planner.</p>
+        <p className="note">Exports the furniture. The splat and the reference planes stay in the planner.</p>
         {status && <p className="status">{status}</p>}
       </section>
     </aside>
@@ -389,7 +418,8 @@ export function Sidebar() {
 function SelectedFields({ item, snap }: { item: { id: string; plane: SnapPlaneId; position: [number, number, number]; rotationY: number }; snap: boolean }) {
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
-  const world = worldPosition(item.plane, item.position, { ground, roof })
+  const floor = usePlanner((s) => s.floor)
+  const world = worldPosition(item.plane, item.position, { ground, roof, floor })
   return (
     <div className="selected">
       <NumberField
@@ -449,7 +479,7 @@ function AlignmentLibrary() {
           Reset pose
         </button>
       </div>
-      <p className="note">Each save keeps the pose plus the ground size, tilt, and roof height and slope for that file name. The splat file itself is not stored.</p>
+      <p className="note">Each save keeps the pose, the reference ground, the new floor, and the ceiling for that file name. The splat file itself is not stored.</p>
       {ordered.length === 0 && <p className="note">No saved alignments yet.</p>}
       <div className="align-list">
         {ordered.map((record) => (

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { floorSize } from '../planes'
 import { usePlanner } from '../store'
 import { builtinTileTexture } from '../textures'
 import { GuideFill } from './SnapPlanes'
@@ -58,15 +59,16 @@ function useTileMap(tileId: string, uploads: { id: string; url: string }[]) {
   return { map: cached ?? builtinTileTexture(tileId), revision }
 }
 
-/** 60 cm tiles and the ground guide, on the resized and tilted patio slab. */
+/** 60 cm tiles on the new floor only. The reference ground is a guide, drawn with the other planes. */
 export function TileFloor() {
   const ground = usePlanner((s) => s.ground)
+  const floor = usePlanner((s) => s.floor)
   const groutMm = usePlanner((s) => s.groutMm)
   const groutColor = usePlanner((s) => s.groutColor)
   const tileId = usePlanner((s) => s.tileId)
   const uploads = usePlanner((s) => s.tileUploads)
-  const showGround = usePlanner((s) => s.showGround)
-  const tiles = useMemo(() => tileLayout(ground.width, ground.depth, groutMm), [ground.width, ground.depth, groutMm])
+  const size = floorSize(ground, floor)
+  const tiles = useMemo(() => tileLayout(size.width, size.depth, groutMm), [size.width, size.depth, groutMm])
   const { map } = useTileMap(tileId, uploads)
   const meshRef = useRef<THREE.InstancedMesh>(null)
   const geo = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
@@ -85,7 +87,7 @@ export function TileFloor() {
     const count = Math.min(tiles.length, CAP)
     for (let i = 0; i < count; i++) {
       const tile = tiles[i]!
-      dummy.position.set(tile.x - ground.width / 2, 0.008, tile.z)
+      dummy.position.set(floor.left + tile.x - ground.width / 2, 0.008, tile.z)
       dummy.rotation.set(-Math.PI / 2, 0, 0)
       dummy.scale.set(tile.tw, tile.td, 1)
       dummy.updateMatrix()
@@ -93,23 +95,25 @@ export function TileFloor() {
     }
     mesh.count = count
     mesh.instanceMatrix.needsUpdate = true
-  }, [tiles, ground.width])
+  }, [tiles, ground.width, floor.left])
 
-  const pitch = (ground.pitchDeg * Math.PI) / 180
-  const roll = (ground.rollDeg * Math.PI) / 180
+  const refPitch = (ground.pitchDeg * Math.PI) / 180
+  const refRoll = (ground.rollDeg * Math.PI) / 180
+  const floorPitch = (floor.pitchDeg * Math.PI) / 180
+  const centerX = (floor.left - floor.right) / 2
 
   return (
-    <group name="GroundSlab" position={[ground.width / 2, 0, 0]} rotation={[pitch, 0, roll]}>
-      <mesh name="GroutBed" position={[0, 0.002, ground.depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[ground.width, ground.depth]} />
-        <meshStandardMaterial color={groutColor} roughness={0.96} />
-      </mesh>
-      <instancedMesh ref={meshRef} args={[geo, material, CAP]} name="FloorTiles" receiveShadow frustumCulled={false} dispose={null} />
-      {showGround && (
-        <group name="GroundGuide" position={[0, 0.02, ground.depth / 2]} rotation={[-Math.PI / 2, 0, 0]}>
-          <GuideFill width={ground.width} height={ground.depth} fill="#1f8f5a" edge="#0c5a32" opacity={0.16} />
+    <group name="NewFloor" position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]}>
+      <group position={[0, floor.height, 0]} rotation={[floorPitch, 0, 0]}>
+        <mesh name="GroutBed" position={[centerX, 0.002, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[size.width, size.depth]} />
+          <meshStandardMaterial color={groutColor} roughness={0.96} />
+        </mesh>
+        <instancedMesh ref={meshRef} args={[geo, material, CAP]} name="FloorTiles" receiveShadow frustumCulled={false} dispose={null} />
+        <group name="NewFloorEdge" position={[centerX, 0.015, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+          <GuideFill width={size.width} height={size.depth} fill="#c4a574" edge="#6b4a22" opacity={0.14} />
         </group>
-      )}
+      </group>
     </group>
   )
 }
