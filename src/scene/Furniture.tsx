@@ -3,7 +3,8 @@ import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { FinishSync, FurnitureModel } from '../furniture/models'
-import { floorToWorld, projectToPlane, worldPosition } from '../planes'
+import { isCabinet } from '../furniture/spec'
+import { floorToWorld, itemWorld, projectToPlane, worldPosition } from '../planes'
 import { floorBasis, itemQuaternion, planeBasis, yawFromQuaternion } from './pose'
 import { actions, getState, interactionState, snapAngle, usePlanner } from '../store'
 import type { FurnitureItem } from '../types'
@@ -45,6 +46,7 @@ function ItemShell({ item }: { item: FurnitureItem }) {
     const group = ref.current
     if (!group) return
     group.userData.itemId = item.id
+    group.userData.pieceType = item.type
     group.traverse((obj) => obj.layers.enable(1))
   })
 
@@ -52,7 +54,7 @@ function ItemShell({ item }: { item: FurnitureItem }) {
     const group = ref.current
     if (!group) return
     if (interactionState.gizmo && getState().selectedId === item.id) return
-    const world = worldPosition(item.plane, item.position, { ground, roof, floor })
+    const world = itemWorld(item, { ground, roof, floor })
     group.position.set(world[0], world[1], world[2])
     group.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type))
   }, [item, ground, roof, floor])
@@ -65,7 +67,7 @@ function ItemShell({ item }: { item: FurnitureItem }) {
     const point = e.ray.intersectPlane(dragPlane(item), hitPoint)
     if (!point) return
     const { ground, roof, floor } = getState()
-    const world = worldPosition(item.plane, item.position, { ground, roof, floor })
+    const world = itemWorld(item, { ground, roof, floor })
     interactionState.pending = {
       id: item.id,
       dx: world[0] - point.x,
@@ -119,7 +121,7 @@ function AttachedGizmo({ item }: { item: FurnitureItem }) {
       showX={mode === 'translate'}
       showY={showY}
       showZ={showZ}
-      translationSnap={snap && mode === 'translate' ? snapSize : undefined}
+      translationSnap={snap && mode === 'translate' && !isCabinet(item.type) ? snapSize : undefined}
       rotationSnap={snap && mode === 'rotate' ? Math.PI / 12 : undefined}
       onMouseDown={() => {
         dragStart.current.copy(target.position)
@@ -144,8 +146,9 @@ function AttachedGizmo({ item }: { item: FurnitureItem }) {
           prefer,
           space: 'world',
           settings: { ground, roof, floor },
+          yaw: item.rotationY,
         })
-        const world = worldPosition(item.plane, stored, { ground, roof, floor })
+        const world = worldPosition(item.plane, stored, { ground, roof, floor }, item)
         target.position.set(world[0], world[1], world[2])
         target.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type))
       }}
@@ -160,6 +163,7 @@ function AttachedGizmo({ item }: { item: FurnitureItem }) {
                 snapSize: step,
                 space: 'world',
                 settings,
+                yaw: item.rotationY,
               })
         const yaw = snapAngle(yawFromQuaternion(target.quaternion, item.plane, ground, roof, floor, item.type))
         interactionState.gizmo = false
@@ -200,7 +204,7 @@ export function Furniture() {
         current.plane,
         current.type,
         [hit.x + drag.dx, hit.y + drag.dy, hit.z + drag.dz],
-        { snap, snapSize, space: 'world', settings: { ground, roof, floor } },
+        { snap, snapSize, space: 'world', settings: { ground, roof, floor }, yaw: current.rotationY },
       )
       if (
         Math.abs(current.position[0] - stored[0]) < 1e-4 &&

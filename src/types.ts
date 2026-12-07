@@ -9,12 +9,14 @@ export type FurnitureType =
   | 'cabinet'
   | 'cabinet60'
   | 'cabinet80'
+  | 'corner'
   | 'wine'
   | 'gas'
   | 'kamado'
   | 'sink'
   | 'fan'
   | 'light'
+  | 'side'
   | 'custom'
 
 export type FurnitureItem = {
@@ -26,6 +28,8 @@ export type FurnitureItem = {
   rotationY: number
   modelUrl?: string
   modelName?: string
+  /** World point kept when the floor moves. Cleared the next time the piece is moved. */
+  pinned?: [number, number, number]
 }
 
 export type SavedItem = {
@@ -60,11 +64,13 @@ export const TYPE_LABEL: Record<FurnitureType, string> = {
   cabinet: 'Cabinet 60',
   cabinet60: 'Cabinet 60',
   cabinet80: 'Cabinet 80',
+  corner: 'Corner cabinet',
   wine: 'Wine fridge',
   gas: 'Gas BBQ',
   kamado: 'Kamado',
   sink: 'Sink',
   fan: 'Fan',
   light: 'Light',
+  side: 'Side table',
   custom: 'Custom model',
 }

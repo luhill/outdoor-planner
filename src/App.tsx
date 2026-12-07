@@ -7,6 +7,7 @@ import { Experience } from './scene/Experience'
 import { actions, getState, usePlanner } from './store'
 import { Sidebar } from './ui/Sidebar'
 import { splatKind } from './splats'
+import { fetchTilePackages } from './tilePackages'
 
 export function App() {
   const hour = usePlanner((s) => s.hour)
@@ -29,6 +30,20 @@ export function App() {
       })
       .catch(() => {
         if (!cancelled) actions.setSplatCatalog([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchTilePackages()
+      .then((packages) => {
+        if (!cancelled) actions.setTilePackages(packages)
+      })
+      .catch(() => {
+        if (!cancelled) actions.setTilePackages([])
       })
     return () => {
       cancelled = true

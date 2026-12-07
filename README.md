@@ -33,18 +33,19 @@ While a splat is loaded, the stand-in lawn and pool hide so the scan can sit aro
 Three guides can be shown or hidden:
 
 - **Ground** starts as the patio rectangle, 16.7 m along the wall by 5.0 m out. Width and depth resize it. Pieces on the patio keep their place on that rectangle (a table halfway along stays halfway along). Pitch and roll tip the slab a few degrees for drainage; the wall edge stays put, and positive pitch lowers the yard edge. Those pieces tip with the slab. Pieces out in the yard, past the rectangle, stay where they are.
-- **Wall** is the house wall, the X–Y plane at the wall, up to the inner soffit.
-- **Roof** starts as the 5° skillion. The inner soffit defaults to 3.12 m at the wall (about 3.56 m at the outer edge). Height at the wall and slope are adjustable. Fans and lights follow that soffit. The pergola mesh uses the same width, depth, soffit height, and slope as these planes.
+- **New floor** is offset from that reference. Positive left, right, and front grow the floor. Tiles sit only on this slab.
+- **Wall** is the house wall, the X–Y plane at the wall, up to the ceiling at the wall.
+- **Ceiling** has its own width, depth, height at the wall, and slope. It starts as the 5° skillion, 16.7 m × 5.0 m, 3.12 m at the wall. Changing the floor does not resize it. Pieces already in the scene keep their world position when the floor or the ceiling changes.
 
-The highlighted plane is the one a selected piece sticks to. Drag with the gizmo on X/Z. Wall pieces also move on Y. On the roof, Y slides the piece along the slope and the height follows the soffit. Fans and lights hang from the roof (or sit on the wall if that plane is active). Cabinets sit on the ground or against the wall.
+The highlighted plane is the one a selected piece sticks to. Drag with the gizmo on X/Z. Wall pieces also move on Y. On the ceiling, Y slides the piece along the slope while you drag it. Fans and lights hang from the ceiling (or sit on the wall if that plane is active). Cabinets sit on the new floor or against the wall.
 
 ## Floor tiles
 
-The patio is a grid of 60 cm × 60 cm tiles on the new floor, including when that floor is resized or tilted. Grout width defaults to 4 mm, and the grout color is editable. Sandstone, concrete, and terracotta swatches are built in. **Upload tile maps** adds a photo or a PBR set (base color, normal, roughness, metalness, AO, height) for the session. Those images are not written to `localStorage`.
+The patio is a grid of 60 cm × 60 cm tiles on the new floor, including when that floor is resized or tilted. Grout width defaults to 4 mm, and the grout color is editable. Sandstone, concrete, and terracotta swatches are built in. Packages dropped in `public/textures/tiles` are listed from each folder’s metadata and can be selected on the new floor, including base color, OpenGL normal, roughness, metalness, AO, and height when those files are present. The sheet is repeated at the physical size in the metadata. **Upload tile maps** adds a photo or a PBR set for the session. Those images are not written to `localStorage`.
 
 ## Other controls
 
-- **Furniture** drops a dining set, lounge, outdoor kitchen, cabinet, planter, fire pit, fan, or light. **Upload .glb** adds a model.
-- **Snap** defaults to 0.25 m and 15°.
+- **Furniture** drops a dining set (1.5 m × 0.96 m, chairs on the long edges face the table), an L-shaped lounge (2.17 m × 1.45 m, seat depth 0.71 m), a side table (0.71 m × 0.71 m, 0.315 m high), cabinets, a square corner cabinet, a planter, a fire pit, a fan, or a light. **Upload .glb** adds a model. Cabinets snap every 0.2 m, stay level on a pitched floor, and sit on the highest point of the floor under them.
+- **Snap** defaults to 0.25 m and 15° for other pieces.
 - **Layouts** load three suggested arrangements. **Save** writes the current coordinates to this browser. **Export / Import JSON** moves a layout between machines. Custom GLB files are not embedded in the JSON.
 - **Daylight** moves the sun. **Orbit**, **Top**, and **Walk** change the camera. Walk keeps the eye at 1.7 m: click the view to look, then WASD or the arrow keys. The scene renders in the app.

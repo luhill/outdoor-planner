@@ -11,6 +11,7 @@ import {
   sanitizeFloor,
   sanitizeGround,
   sanitizeRoof,
+  worldPosition,
   type FloorSettings,
   type GroundSettings,
   type PlaneSettings,
@@ -20,6 +21,7 @@ import {
 import { BUILTIN_PRESETS, parseLayout, serializeLayout } from './presets'
 import { fingerprintBytes, splatKind, type SplatKind } from './splats'
 import { TILE_MAP_LABEL, classifyTileMap, isTileImage, type TileMapKind } from './tileMaps'
+import type { TilePackage } from './tilePackages'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SavedItem, type UserPreset } from './types'
 
 const CURRENT_KEY = 'patio-planner-current'
@@ -133,6 +135,8 @@ type State = {
   groutColor: string
   tileId: string
   tileUploads: TileUpload[]
+  tilePackages: TilePackage[]
+  tilePackagesReady: boolean
   tileHeightMm: number
   cabinetColor: string
   counterColor: string
@@ -178,6 +182,8 @@ let state: State = {
   groutColor: session.groutColor,
   tileId: session.tileId,
   tileUploads: [],
+  tilePackages: [],
+  tilePackagesReady: false,
   tileHeightMm: session.tileHeightMm,
   cabinetColor: session.cabinetColor,
   counterColor: session.counterColor,
@@ -229,7 +235,7 @@ export function toSaved(items: FurnitureItem[]): SavedItem[] {
   return items.map((item) => ({
     type: item.type,
     x: round(item.position[0]),
-    y: round(item.plane === 'roof' ? roofHeight(item.position[2], state.roof) : item.position[1]),
+    y: round(item.position[1]),
     z: round(item.position[2]),
     rotationDeg: round((item.rotationY * 180) / Math.PI),
     plane: item.plane,
@@ -266,14 +272,17 @@ export function sanitizePose(data: (Partial<SplatAlign> & { yawDeg?: number }) |
 
 function hydrate(saved: SavedItem, planes: PlaneSettings): FurnitureItem {
   const plane = saved.plane === 'wall' || saved.plane === 'roof' ? saved.plane : 'ground'
+  const rotationY = (saved.rotationDeg * Math.PI) / 180
   const raw: [number, number, number] = [saved.x, saved.y ?? 0, saved.z]
+  const position = projectToPlane(plane, saved.type, raw, { settings: planes, yaw: rotationY })
+  if (plane === 'roof' && saved.y != null) position[1] = round(saved.y)
   return {
     id: uid(),
     type: saved.type,
     name: saved.modelName || TYPE_LABEL[saved.type],
     plane,
-    position: projectToPlane(plane, saved.type, raw, { settings: planes }),
-    rotationY: (saved.rotationDeg * Math.PI) / 180,
+    position,
+    rotationY,
     modelName: saved.modelName,
   }
 }
@@ -296,13 +305,19 @@ function followGroundResize(items: FurnitureItem[], prev: GroundSettings, next: 
   })
 }
 
-function syncRoofItems(items: FurnitureItem[], roof: RoofSettings) {
+function clearPin(item: FurnitureItem): FurnitureItem {
+  if (!item.pinned) return item
+  const next = { ...item }
+  delete next.pinned
+  return next
+}
+
+/** Remember each piece's world point so a later floor edit does not carry it along. */
+function pinItems(items: FurnitureItem[], planes: PlaneSettings) {
   return items.map((item) => {
-    if (item.plane !== 'roof') return item
-    const y = round(roofHeight(item.position[2], roof))
-    if (Math.abs(item.position[1] - y) < 1e-6) return item
-    const position: [number, number, number] = [item.position[0], y, item.position[2]]
-    return { ...item, position }
+    if (item.pinned) return item
+    const pinned = worldPosition(item.plane, item.position, planes, item)
+    return { ...item, pinned: [pinned[0], pinned[1], pinned[2]] as [number, number, number] }
   })
 }
 
@@ -326,6 +341,10 @@ function builtinTile(id: string) {
   return id === 'sandstone' || id === 'concrete' || id === 'terracotta'
 }
 
+function storedTileId(id: string) {
+  return builtinTile(id) || id.startsWith('pkg:') ? id : DEFAULT_TILE_ID
+}
+
 function persistSession() {
   try {
     const payload: Session = {
@@ -335,7 +354,7 @@ function persistSession() {
       floor: state.floor,
       groutMm: state.groutMm,
       groutColor: state.groutColor,
-      tileId: builtinTile(state.tileId) ? state.tileId : DEFAULT_TILE_ID,
+      tileId: storedTileId(state.tileId),
       tileHeightMm: state.tileHeightMm,
       cabinetColor: state.cabinetColor,
       counterColor: state.counterColor,
@@ -360,10 +379,7 @@ function loadCurrent(planes: Session): FurnitureItem[] {
     if (!raw) return []
     const parsed = parseLayout(JSON.parse(raw))
     const settings = { ground: planes.ground, roof: planes.roof, floor: planes.floor }
-    return syncRoofItems(
-      parsed.items.map((item) => hydrate(item, settings)),
-      planes.roof,
-    )
+    return parsed.items.map((item) => hydrate(item, settings))
   } catch {
     return []
   }
@@ -406,7 +422,7 @@ function loadSession(): Session {
         floor: sanitizeFloor(data.floor, ground),
         groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
         groutColor: hexColor(data.groutColor, base.groutColor),
-        tileId: builtinTile(String(data.tileId)) ? String(data.tileId) : DEFAULT_TILE_ID,
+        tileId: storedTileId(typeof data.tileId === 'string' ? data.tileId : ''),
         tileHeightMm: clampNum(data.tileHeightMm, 0, 20, DEFAULT_TILE_HEIGHT_MM),
         cabinetColor: hexColor(data.cabinetColor, base.cabinetColor),
         counterColor: hexColor(data.counterColor, base.counterColor),
@@ -471,7 +487,7 @@ function applyRecord(record: AlignmentRecord, status: string, extra?: Partial<St
   const roof = sanitizeRoof(record.roof)
   const floor = sanitizeFloor(record.floor, ground)
   const splatAlign = sanitizePose(record.pose)
-  const items = syncRoofItems(followGroundResize(state.items, state.ground, ground), roof)
+  const items = followGroundResize(state.items, state.ground, ground).map(clearPin)
   set({ ground, roof, floor, splatAlign, items, status, ...extra })
   persistCurrent(items)
   persistSession()
@@ -529,7 +545,7 @@ export const actions = {
       const y = floorToWorld(raw[0], WALL_SETBACK[selected.type], state.ground, state.floor)[1]
       raw = [raw[0], y, raw[2]]
     }
-    const position = projectToPlane(activePlane, selected.type, raw, { settings: settingsOf() })
+    const position = projectToPlane(activePlane, selected.type, raw, { settings: settingsOf(), yaw: selected.rotationY })
     const items = state.items.map((item) => (item.id === selected.id ? { ...item, plane: activePlane, position } : item))
     set({ activePlane, items, status: `${selected.name} on the ${activePlane} plane` })
     persistCurrent(items)
@@ -558,29 +574,38 @@ export const actions = {
   setGround(patch: Partial<GroundSettings>) {
     const ground = sanitizeGround({ ...state.ground, ...patch })
     const floor = sanitizeFloor(state.floor, ground)
-    const items = followGroundResize(state.items, state.ground, ground)
+    const items = followGroundResize(state.items, state.ground, ground).map(clearPin)
     set({ ground, floor, items })
     persistCurrent(items)
     persistSession()
   },
   setFloor(patch: Partial<FloorSettings>) {
     const floor = sanitizeFloor({ ...state.floor, ...patch }, state.ground)
-    set({ floor })
+    if (
+      floor.left === state.floor.left &&
+      floor.right === state.floor.right &&
+      floor.front === state.floor.front &&
+      floor.height === state.floor.height &&
+      floor.pitchDeg === state.floor.pitchDeg
+    ) {
+      return
+    }
+    const items = pinItems(state.items, settingsOf())
+    set({ floor, items })
+    persistCurrent(items)
     persistSession()
   },
   setRoof(patch: Partial<RoofSettings>) {
     const roof = sanitizeRoof({ ...state.roof, ...patch })
-    const items = syncRoofItems(state.items, roof)
-    set({ roof, items })
-    persistCurrent(items)
+    set({ roof })
     persistSession()
   },
   resetPlanes() {
     const ground = { ...DEFAULT_GROUND }
     const roof = { ...DEFAULT_ROOF }
     const floor = { ...DEFAULT_FLOOR }
-    const items = syncRoofItems(state.items, roof)
-    set({ ground, roof, floor, items, status: 'Reference is 16.7 × 5 m. The new floor matches it. Ceiling is 3.12 m at 5°.' })
+    const items = pinItems(state.items, settingsOf())
+    set({ ground, roof, floor, items, status: 'Reference is 16.7 × 5 m. The new floor matches it. Ceiling is 16.7 × 5 m, 3.12 m at the wall, 5°.' })
     persistCurrent(items)
     persistSession()
   },
@@ -610,7 +635,7 @@ export const actions = {
       type,
       name: extra?.modelName || TYPE_LABEL[type],
       plane,
-      position: projectToPlane(plane, type, [x, y, z], { settings: settingsOf() }),
+      position: projectToPlane(plane, type, [x, y, z], { settings: settingsOf(), yaw: 0 }),
       rotationY: 0,
       modelUrl: extra?.modelUrl,
       modelName: extra?.modelName,
@@ -632,9 +657,12 @@ export const actions = {
         const position = projectToPlane(plane, item.type, patch.position ?? item.position, {
           prefer: options?.prefer,
           settings: settingsOf(),
+          yaw: patch.rotationY ?? item.rotationY,
         })
         if (state.selectedId === id) activePlane = plane
-        return { ...item, ...patch, plane, position }
+        const next = { ...item, ...patch, plane, position }
+        delete next.pinned
+        return next
       }
       return { ...item, ...patch }
     })
@@ -830,10 +858,19 @@ export const actions = {
     set({ groutMm, groutColor })
     persistSession()
   },
+  setTilePackages(tilePackages: TilePackage[]) {
+    set({ tilePackages, tilePackagesReady: true })
+  },
   setTile(tileId: string) {
-    const known = builtinTile(tileId) || state.tileUploads.some((tile) => tile.id === tileId)
+    const pkg = state.tilePackages.find((tile) => tile.id === tileId) ?? null
+    const known = builtinTile(tileId) || state.tileUploads.some((tile) => tile.id === tileId) || pkg != null
     if (!known) return
-    set({ tileId })
+    const tileHeightMm = pkg && pkg.displacementMm > 0 ? clampNum(pkg.displacementMm, 0, 20, pkg.displacementMm) : state.tileHeightMm
+    set({
+      tileId,
+      tileHeightMm,
+      status: pkg ? `Showing ${pkg.name}` : 'Showing tile',
+    })
     persistSession()
   },
   addTileFiles(list: File[]) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { isCabinet } from '../furniture/spec'
 import type { FloorSettings, GroundSettings, RoofSettings } from '../planes'
 import type { FurnitureType, SnapPlaneId } from '../types'
 
@@ -28,6 +29,11 @@ export function hangsPlumb(type: FurnitureType | undefined, plane: SnapPlaneId) 
   return type === 'fan' && plane === 'roof'
 }
 
+/** Cabinets stay upright. The floor pitch lifts them; it does not tilt them. */
+export function sitsLevel(type: FurnitureType | undefined, plane: SnapPlaneId) {
+  return plane === 'ground' && isCabinet(type)
+}
+
 export function itemQuaternion(
   plane: SnapPlaneId,
   rotationY: number,
@@ -37,7 +43,7 @@ export function itemQuaternion(
   type?: FurnitureType,
 ) {
   const yaw = new THREE.Quaternion().setFromAxisAngle(UP, rotationY)
-  if (hangsPlumb(type, plane)) return yaw
+  if (hangsPlumb(type, plane) || sitsLevel(type, plane)) return yaw
   return planeBasis(plane, ground, roof, floor).multiply(yaw)
 }
 
@@ -49,7 +55,7 @@ export function yawFromQuaternion(
   floor: FloorSettings,
   type?: FurnitureType,
 ) {
-  if (hangsPlumb(type, plane)) return new THREE.Euler().setFromQuaternion(q, 'YXZ').y
+  if (hangsPlumb(type, plane) || sitsLevel(type, plane)) return new THREE.Euler().setFromQuaternion(q, 'YXZ').y
   const local = planeBasis(plane, ground, roof, floor).clone().invert().multiply(q)
   return new THREE.Euler().setFromQuaternion(local, 'YXZ').y
 }

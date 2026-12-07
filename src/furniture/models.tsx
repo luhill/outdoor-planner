@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as THREE from 'three'
+import { CORNER_M, DINING, LOUNGE, SIDE } from './spec'
 import { usePlanner } from '../store'
 import type { FurnitureType, SnapPlaneId } from '../types'
 
@@ -59,43 +60,76 @@ function Chair({ position, rotation }: { position: [number, number, number]; rot
   )
 }
 
-function Dining() {
+function DiningChair({ position, rotation, edge }: { position: [number, number, number]; rotation: number; edge: 'long' | 'short' }) {
   return (
-    <group name="DiningSet">
-      <Box args={[2.4, 0.045, 1.0]} position={[0, 0.76, 0]} material={wood} />
-      <Box args={[2.2, 0.06, 0.06]} position={[0, 0.7, 0.42]} material={aluminum} />
-      <Box args={[2.2, 0.06, 0.06]} position={[0, 0.7, -0.42]} material={aluminum} />
-      <Box args={[0.06, 0.7, 0.06]} position={[-1.08, 0.35, -0.4]} material={aluminum} />
-      <Box args={[0.06, 0.7, 0.06]} position={[1.08, 0.35, -0.4]} material={aluminum} />
-      <Box args={[0.06, 0.7, 0.06]} position={[-1.08, 0.35, 0.4]} material={aluminum} />
-      <Box args={[0.06, 0.7, 0.06]} position={[1.08, 0.35, 0.4]} material={aluminum} />
-      <Chair position={[-0.55, 0, 0.82]} rotation={0} />
-      <Chair position={[0.55, 0, 0.82]} rotation={0} />
-      <Chair position={[-0.55, 0, -0.82]} rotation={Math.PI} />
-      <Chair position={[0.55, 0, -0.82]} rotation={Math.PI} />
-      <Chair position={[-1.52, 0, 0]} rotation={Math.PI / 2} />
-      <Chair position={[1.52, 0, 0]} rotation={-Math.PI / 2} />
+    <group name="DiningChair" position={position} rotation={[0, rotation, 0]} userData={{ edge }}>
+      <Chair position={[0, 0, 0]} rotation={0} />
+    </group>
+  )
+}
+
+function Dining() {
+  const w = DINING.width
+  const d = DINING.depth
+  const along = d / 2 + 0.3
+  const end = w / 2 + 0.3
+  return (
+    <group name="DiningSet" userData={{ widthM: w, depthM: d }}>
+      <Box name="DiningTop" args={[w, 0.045, d]} position={[0, 0.76, 0]} material={wood} />
+      <Box args={[w - 0.16, 0.06, 0.06]} position={[0, 0.7, d / 2 - 0.08]} material={aluminum} />
+      <Box args={[w - 0.16, 0.06, 0.06]} position={[0, 0.7, -d / 2 + 0.08]} material={aluminum} />
+      <Box args={[0.06, 0.7, 0.06]} position={[-w / 2 + 0.08, 0.35, -d / 2 + 0.1]} material={aluminum} />
+      <Box args={[0.06, 0.7, 0.06]} position={[w / 2 - 0.08, 0.35, -d / 2 + 0.1]} material={aluminum} />
+      <Box args={[0.06, 0.7, 0.06]} position={[-w / 2 + 0.08, 0.35, d / 2 - 0.1]} material={aluminum} />
+      <Box args={[0.06, 0.7, 0.06]} position={[w / 2 - 0.08, 0.35, d / 2 - 0.1]} material={aluminum} />
+      <DiningChair position={[-0.32, 0, along]} rotation={Math.PI} edge="long" />
+      <DiningChair position={[0.32, 0, along]} rotation={Math.PI} edge="long" />
+      <DiningChair position={[-0.32, 0, -along]} rotation={0} edge="long" />
+      <DiningChair position={[0.32, 0, -along]} rotation={0} edge="long" />
+      <DiningChair position={[-end, 0, 0]} rotation={Math.PI / 2} edge="short" />
+      <DiningChair position={[end, 0, 0]} rotation={-Math.PI / 2} edge="short" />
     </group>
   )
 }
 
 function Lounge() {
+  const w = LOUNGE.width
+  const d = LOUNGE.depth
+  const seat = LOUNGE.seat
+  const seatT = 0.14
+  const seatY = 0.42
+  const longZ = -d / 2 + seat / 2
+  const retD = d - seat
+  const retX = w / 2 - seat / 2
+  const retZ = -d / 2 + seat + retD / 2
   return (
-    <group name="Lounge">
-      <Box args={[2.2, 0.08, 0.86]} position={[0, 0.28, 0]} material={aluminum} />
-      <Box args={[0.08, 0.28, 0.08]} position={[-1.0, 0.14, 0.34]} material={aluminum} />
-      <Box args={[0.08, 0.28, 0.08]} position={[1.0, 0.14, 0.34]} material={aluminum} />
-      <Box args={[0.08, 0.28, 0.08]} position={[-1.0, 0.14, -0.34]} material={aluminum} />
-      <Box args={[0.08, 0.28, 0.08]} position={[1.0, 0.14, -0.34]} material={aluminum} />
-      <Box args={[2.05, 0.16, 0.78]} position={[0, 0.42, 0.02]} material={fabric} />
-      <Box args={[2.05, 0.46, 0.16]} position={[0, 0.66, -0.32]} material={fabricGreen} />
-      <Box args={[0.14, 0.42, 0.78]} position={[-1.02, 0.52, 0.02]} material={fabric} />
-      <Box args={[0.14, 0.42, 0.78]} position={[1.02, 0.52, 0.02]} material={fabric} />
-      <Box args={[1.05, 0.04, 0.55]} position={[0, 0.38, 1.05]} material={wood} />
-      <Box args={[0.04, 0.34, 0.04]} position={[-0.42, 0.17, 0.84]} material={aluminum} />
-      <Box args={[0.04, 0.34, 0.04]} position={[0.42, 0.17, 0.84]} material={aluminum} />
-      <Box args={[0.04, 0.34, 0.04]} position={[-0.42, 0.17, 1.26]} material={aluminum} />
-      <Box args={[0.04, 0.34, 0.04]} position={[0.42, 0.17, 1.26]} material={aluminum} />
+    <group name="Lounge" userData={{ widthM: w, depthM: d, seatDepthM: seat }}>
+      <Box name="LoungeSeatLong" args={[w, seatT, seat]} position={[0, seatY, longZ]} material={fabric} />
+      <Box name="LoungeSeatReturn" args={[seat, seatT, retD]} position={[retX, seatY, retZ]} material={fabric} />
+      <Box name="LoungeBack" args={[w - seat, 0.42, 0.1]} position={[-seat / 2, seatY + 0.22, -d / 2 + 0.06]} material={fabricGreen} />
+      <Box name="LoungeBackReturn" args={[0.1, 0.42, d]} position={[w / 2 - 0.06, seatY + 0.22, 0]} material={fabricGreen} />
+      <Box args={[0.1, 0.28, seat - 0.08]} position={[-w / 2 + 0.06, seatY + 0.08, longZ]} material={fabric} />
+      <Box args={[0.08, 0.28, 0.08]} position={[-w / 2 + 0.08, 0.14, -d / 2 + 0.08]} material={aluminum} />
+      <Box args={[0.08, 0.28, 0.08]} position={[w / 2 - 0.08, 0.14, -d / 2 + 0.08]} material={aluminum} />
+      <Box args={[0.08, 0.28, 0.08]} position={[w / 2 - 0.08, 0.14, d / 2 - 0.08]} material={aluminum} />
+      <Box args={[0.08, 0.28, 0.08]} position={[-w / 2 + 0.08, 0.14, -d / 2 + seat - 0.08]} material={aluminum} />
+    </group>
+  )
+}
+
+function SideTable() {
+  const s = SIDE.width
+  const h = SIDE.height
+  const t = 0.018
+  const inset = 0.06
+  const leg = [0.035, h - t, 0.035] as [number, number, number]
+  return (
+    <group name="SideTable" userData={{ widthM: s, depthM: SIDE.depth, heightM: h }}>
+      <Box name="SideTop" args={[s, t, s]} position={[0, h - t / 2, 0]} material={wood} />
+      <Box args={leg} position={[-s / 2 + inset, (h - t) / 2, -s / 2 + inset]} material={aluminum} />
+      <Box args={leg} position={[s / 2 - inset, (h - t) / 2, -s / 2 + inset]} material={aluminum} />
+      <Box args={leg} position={[-s / 2 + inset, (h - t) / 2, s / 2 - inset]} material={aluminum} />
+      <Box args={leg} position={[s / 2 - inset, (h - t) / 2, s / 2 - inset]} material={aluminum} />
     </group>
   )
 }
@@ -349,14 +383,18 @@ function MetodCabinet({
 }: {
   name: string
   width: number
-  variant: 'plain' | 'wine' | 'gas' | 'kamado' | 'sink'
+  variant: 'plain' | 'wine' | 'gas' | 'kamado' | 'sink' | 'corner'
 }) {
+  const corner = variant === 'corner'
+  const depth = corner ? width : DEPTH
+  const topD = corner ? width : TOP_D
+  const topShift = corner ? 0 : TOP_SHIFT
   return (
-    <group name={name} userData={{ widthM: width, depthM: DEPTH }}>
-      <Box name="Plinth" args={[width - 0.04, LEG_H, DEPTH - 0.06]} position={[0, LEG_H / 2, 0.01]} material={toeMat} />
-      <Box name="Carcass" args={[width, CARCASS_H, DEPTH]} position={[0, LEG_H + CARCASS_H / 2, 0]} material={cabinetMat} />
-      <Box name="Countertop" args={[width, TOP_T, TOP_D]} position={[0, LEG_H + CARCASS_H + TOP_T / 2, TOP_SHIFT]} material={counterMat} />
-      {variant === 'wine' ? <WineDoor width={width} /> : <Doors width={width} />}
+    <group name={name} userData={{ widthM: width, depthM: depth, corner }}>
+      <Box name="Plinth" args={[width - 0.04, LEG_H, depth - 0.06]} position={[0, LEG_H / 2, 0.01]} material={toeMat} />
+      <Box name="Carcass" args={[width, CARCASS_H, depth]} position={[0, LEG_H + CARCASS_H / 2, 0]} material={cabinetMat} />
+      <Box name="Countertop" args={[width, TOP_T, topD]} position={[0, LEG_H + CARCASS_H + TOP_T / 2, topShift]} material={counterMat} />
+      {corner ? null : variant === 'wine' ? <WineDoor width={width} /> : <Doors width={width} />}
       {variant === 'gas' && <GasBbq width={width} />}
       {variant === 'kamado' && <Kamado />}
       {variant === 'sink' && <SinkUnit width={width} />}
@@ -494,10 +532,12 @@ export function FurnitureModel({ type, modelUrl, plane = 'ground' }: { type: Fur
   }
   if (type === 'dining') return <Dining />
   if (type === 'lounge') return <Lounge />
+  if (type === 'side') return <SideTable />
   if (type === 'kitchen') return <Kitchen />
   if (type === 'planter') return <Planter />
   if (type === 'cabinet' || type === 'cabinet60') return <MetodCabinet name="Cabinet60" width={0.6} variant="plain" />
   if (type === 'cabinet80') return <MetodCabinet name="Cabinet80" width={0.8} variant="plain" />
+  if (type === 'corner') return <MetodCabinet name="CornerCabinet" width={CORNER_M} variant="corner" />
   if (type === 'wine') return <MetodCabinet name="WineFridge" width={0.6} variant="wine" />
   if (type === 'gas') return <MetodCabinet name="GasBbqCabinet" width={0.8} variant="gas" />
   if (type === 'kamado') return <MetodCabinet name="KamadoCabinet" width={0.8} variant="kamado" />

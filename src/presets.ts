@@ -61,12 +61,14 @@ const TYPES = new Set([
   'cabinet',
   'cabinet60',
   'cabinet80',
+  'corner',
   'wine',
   'gas',
   'kamado',
   'sink',
   'fan',
   'light',
+  'side',
   'custom',
 ])
 
