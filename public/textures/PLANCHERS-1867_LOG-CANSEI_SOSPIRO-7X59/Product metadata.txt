@@ -1,0 +1,26 @@
+COMPANY:
+  Planchers 1867
+  https://www.planchers1867.com/
+  4500 Rue Bernard-Lefebvre Laval QC, H7C0A5
+  info@1867floors.com
+
+PRODUCT:
+  Log Cansei Sospiro 7x59
+
+TEXTURE:
+  Physical dimensions:
+    001:
+      Width: 118.125″
+      Height: 127.077″
+    Displacement map scale:
+      Minimum: 0.000″
+      Maximum: 0.200″
+
+RENDER SOFTWARE:
+  Modeling software:
+    Blender
+  Renderer:
+    Cycles
+
+DOWNLOAD:
+    Date: 2026-12-06

@@ -1,0 +1,26 @@
+COMPANY:
+  Porcea Stone
+  https://www.porceastone.com/
+  80 Atlantic Ave 4th Floor Toronto ON, M6K1X9
+  info@porceastone.com
+
+PRODUCT:
+  Coast 1200x1200 | Stacked
+
+TEXTURE:
+  Physical dimensions:
+    001:
+      Width: 144.466″
+      Height: 144.466″
+    Displacement map scale:
+      Minimum: 0.000″
+      Maximum: 0.200″
+
+RENDER SOFTWARE:
+  Modeling software:
+    Blender
+  Renderer:
+    Cycles
+
+DOWNLOAD:
+    Date: 2026-12-06

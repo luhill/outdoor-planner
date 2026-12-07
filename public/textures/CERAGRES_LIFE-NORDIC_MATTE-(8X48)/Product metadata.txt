@@ -1,0 +1,26 @@
+COMPANY:
+  Ceragres
+  https://www.ceragres.ca
+  825 Deslauriers Street Montreal QC, H4N1X3
+  1-866-384-5590
+
+PRODUCT:
+  Life Nordic Matte (8x48)
+
+TEXTURE:
+  Physical dimensions:
+    001:
+      Width: 144.202″
+      Height: 137.162″
+    Displacement map scale:
+      Minimum: 0.000″
+      Maximum: 0.200″
+
+RENDER SOFTWARE:
+  Modeling software:
+    Blender
+  Renderer:
+    Cycles
+
+DOWNLOAD:
+    Date: 2026-12-06
