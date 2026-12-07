@@ -28,6 +28,8 @@ export type FurnitureItem = {
   rotationY: number
   modelUrl?: string
   modelName?: string
+  /** Size of an uploaded model after it has been converted to metres. 1 keeps that size. */
+  modelScale?: number
   /** World point kept when the floor moves. Cleared the next time the piece is moved. */
   pinned?: [number, number, number]
 }
@@ -40,6 +42,8 @@ export type SavedItem = {
   rotationDeg: number
   plane?: SnapPlaneId
   modelName?: string
+  /** Uploaded-model scale after the metre conversion. */
+  scale?: number
 }
 
 export type LayoutFile = {

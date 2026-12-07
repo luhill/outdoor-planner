@@ -80,7 +80,7 @@ function ItemShell({ item }: { item: FurnitureItem }) {
 
   return (
     <group ref={ref} name={item.name} onPointerDown={onPointerDown}>
-      <FurnitureModel type={item.type} modelUrl={item.modelUrl} plane={item.plane} />
+      <FurnitureModel type={item.type} modelUrl={item.modelUrl} plane={item.plane} modelScale={item.modelScale ?? 1} />
       {selected && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
           <ringGeometry args={[0.42, 0.5, 40]} />

@@ -77,12 +77,13 @@ export function App() {
           camera={{ position: [20.5, 10.5, 16.5], fov: 42, near: 0.1, far: 200 }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
           onPointerMissed={() => actions.select(null)}
-          onCreated={({ scene, raycaster, camera }) => {
+          onCreated={({ scene, raycaster, camera, gl }) => {
             raycaster.layers.set(1)
             if (import.meta.env.DEV) {
-              const dev = window as Window & { __patioScene?: THREE.Scene; __patioCamera?: THREE.Camera }
+              const dev = window as Window & { __patioScene?: THREE.Scene; __patioCamera?: THREE.Camera; __patioGl?: THREE.WebGLRenderer }
               dev.__patioScene = scene
               dev.__patioCamera = camera
+              dev.__patioGl = gl
             }
           }}
         >

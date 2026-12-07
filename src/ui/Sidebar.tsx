@@ -190,7 +190,7 @@ export function Sidebar() {
             value={floor.clipHeight}
             onChange={(clipHeight) => actions.setFloor({ clipHeight })}
           />
-          <p className="note">Hides splat points in a zone this tall above the new floor, so grass does not stick through the tiles. The zone follows the floor’s size, height, and pitch.</p>
+          <p className="note">Hides splat points above the new floor, up to this height, and anything under the floor inside the same footprint. The zone follows the floor’s size, height, and pitch.</p>
           <p className="note" data-testid="floor-size">
             New floor {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m, {floor.height.toFixed(2)} m above the reference back edge.
           </p>
@@ -207,7 +207,7 @@ export function Sidebar() {
 
         <div className="plane-group" data-testid="plane-group-ceiling">
           <h3>Ceiling</h3>
-          <p className="note">Width and depth belong to the ceiling. Changing its size, height, or slope does not move pieces. Changing the floor does not resize it.</p>
+          <p className="note">Width and depth belong to the ceiling. Changing its size does not move pieces. Fans and lights follow its height and slope. Changing the floor does not resize it.</p>
           <div className="grid2">
             <NumberField label="Width (m)" testId="roof-width" digits={2} step={0.1} min={1} max={40} value={roof.width} onChange={(width) => actions.setRoof({ width })} />
             <NumberField label="Depth (m)" testId="roof-depth" digits={2} step={0.1} min={1} max={30} value={roof.depth} onChange={(depth) => actions.setRoof({ depth })} />
@@ -396,7 +396,7 @@ export function Sidebar() {
             <option value={0.5}>0.50 m</option>
           </select>
         </label>
-        <p className="note">Drag a piece or use the gizmo. Floor pieces ride the new floor’s height and pitch. Changing the size of the floor, the reference, or the ceiling leaves them where they are. A fan on the ceiling stays plumb. Cabinets stay level with each other.</p>
+        <p className="note">Drag a piece or use the gizmo. Floor pieces ride the new floor’s height and pitch. Changing the size of the floor, the reference, or the ceiling leaves them where they are. Fans and lights follow the ceiling height and slope. A fan stays plumb. A ceiling light sits flush on the slope. Cabinets stay level with each other.</p>
       </section>
 
       <section>
@@ -550,6 +550,18 @@ function SelectedFields({ item, snap }: { item: FurnitureItem; snap: boolean }) 
         value={(item.rotationY * 180) / Math.PI}
         onChange={(deg) => actions.updateItem(item.id, { rotationY: (deg * Math.PI) / 180 })}
       />
+      {item.type === 'custom' && (
+        <NumberField
+          label="Model scale"
+          testId="model-scale"
+          digits={2}
+          step={0.05}
+          min={0.05}
+          max={50}
+          value={item.modelScale ?? 1}
+          onChange={(modelScale) => actions.updateItem(item.id, { modelScale })}
+        />
+      )}
       <button type="button" className="danger" onClick={() => actions.remove(item.id)}>
         Delete selected
       </button>

@@ -33,11 +33,11 @@ While a splat is loaded, the stand-in lawn and pool hide so the scan can sit aro
 Three guides can be shown or hidden:
 
 - **Ground** starts as the patio rectangle, 16.7 m along the wall by 5.0 m out. Width and depth resize it and do not move pieces already placed. Pitch and roll tip the slab a few degrees for drainage; the wall edge stays put, and positive pitch lowers the yard edge.
-- **New floor** is offset from that reference. Positive left, right, and front grow the floor. Tiles sit only on this slab, and the slab can be hidden. Height and pitch carry furniture, cabinets, and other models with the floor. Changing the floor’s size leaves them where they are. A grass mask above the floor hides splat points so the scan does not poke through the tiles. Its height follows the floor.
+- **New floor** is offset from that reference. Positive left, right, and front grow the floor. Tiles sit only on this slab, and the slab can be hidden. Height and pitch carry furniture, cabinets, and other models with the floor. Changing the floor’s size leaves them where they are. A grass mask hides splat points above the floor and anything under the floor inside that footprint. The height control is how far above the tiles the mask reaches, and the mask follows the floor.
 - **Wall** is the house wall, the X–Y plane at the wall, up to the ceiling at the wall.
-- **Ceiling** has its own width, depth, height at the wall, and slope. It starts as the 5° skillion, 16.7 m × 5.0 m, 3.12 m at the wall. Changing the floor does not resize it. Changing the ceiling’s size, height, or slope leaves pieces where they are.
+- **Ceiling** has its own width, depth, height at the wall, and slope. It starts as the 5° skillion, 16.7 m × 5.0 m, 3.12 m at the wall. Changing the floor does not resize it. Changing the ceiling’s size leaves pieces where they are. Fans and downlights follow the ceiling height and slope.
 
-The highlighted plane is the one a selected piece sticks to. Drag with the gizmo on X/Z. Wall pieces also move on Y. On the ceiling, Y slides the piece along the slope while you drag it. Fans and lights hang from the ceiling (or sit on the wall if that plane is active). Cabinets sit on the new floor or against the wall.
+The highlighted plane is the one a selected piece sticks to. Drag with the gizmo on X/Z. Wall pieces also move on Y. On the ceiling, Y slides the piece along the slope while you drag it. Fans hang plumb from the ceiling and move with its height and slope. Ceiling lights are flush downlights (110 mm white flange, 90 mm light) and tilt with the ceiling. Either can sit on the wall if that plane is active. Cabinets sit on the new floor or against the wall.
 
 ## Floor tiles
 
@@ -45,7 +45,7 @@ The patio is a grid of 60 cm × 60 cm tiles on the new floor, including when tha
 
 ## Other controls
 
-- **Furniture** drops a dining set (1.5 m × 0.96 m, chairs on the long edges face the table), an L-shaped lounge (2.17 m × 1.45 m, seat depth 0.71 m), a side table (0.71 m × 0.71 m, 0.315 m high), cabinets, a square corner cabinet, a planter, a fire pit, a fan, or a light. **Upload .glb** adds a model. The app is 1 unit = 1 m. A file whose vertices are millimetres or centimetres is scaled so that 1 m is 1 unit; a node scale that already did that conversion is left alone. **Move and rotate** are one gizmo. Cabinets snap every 0.2 m, stay level on a pitched floor, and share one height for the run (the highest floor point under them).
+- **Furniture** drops a dining set (1.5 m × 0.96 m, chairs on the long edges face the table), an L-shaped lounge (2.17 m × 1.45 m, seat depth 0.71 m), a side table (0.71 m × 0.71 m, 0.315 m high), cabinets, a square corner cabinet, a planter, a fire pit, a fan, or a light. A light on the ceiling is a downlight. **Upload .glb** adds a model. The app is 1 unit = 1 m. A file whose vertices are millimetres or centimetres is scaled so that 1 m is 1 unit; a node scale that already did that conversion is left alone. **Model scale** on the selected upload changes that size. **Move and rotate** are one gizmo. Cabinets snap every 0.2 m, stay level on a pitched floor, and share one height for the run (the highest floor point under them).
 - **Snap** defaults to 0.25 m and 15° for other pieces.
 - **Layouts** load three suggested arrangements. **Save** writes the current coordinates to this browser. **Export / Import JSON** moves a layout between machines. Custom GLB files are not embedded in the JSON.
 - **Daylight** moves the sun. **Orbit**, **Top**, and **Walk** change the camera. Walk keeps the eye 1.7 m above the new floor: click the view to look, then WASD or the arrow keys. The scene renders in the app.

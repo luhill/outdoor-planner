@@ -86,7 +86,8 @@ function coerceItem(entry: unknown, index: number): SavedItem {
   const modelName = typeof e.modelName === 'string' ? e.modelName : undefined
   const y = e.y === undefined || e.y === null ? undefined : num(e.y, `item ${index + 1} y`)
   const plane = e.plane === 'ground' || e.plane === 'wall' || e.plane === 'roof' ? (e.plane as SnapPlaneId) : undefined
-  return { type: type as SavedItem['type'], x, y, z, rotationDeg, plane, modelName }
+  const scale = e.scale === undefined || e.scale === null ? undefined : num(e.scale, `item ${index + 1} scale`)
+  return { type: type as SavedItem['type'], x, y, z, rotationDeg, plane, modelName, ...(scale != null ? { scale } : {}) }
 }
 
 function num(value: unknown, label: string) {

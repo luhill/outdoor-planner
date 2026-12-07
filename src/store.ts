@@ -240,6 +240,7 @@ export function toSaved(items: FurnitureItem[]): SavedItem[] {
     rotationDeg: round((item.rotationY * 180) / Math.PI),
     plane: item.plane,
     modelName: item.modelName,
+    ...(item.type === 'custom' ? { scale: round(item.modelScale ?? 1) } : {}),
   }))
 }
 
@@ -284,6 +285,7 @@ function hydrate(saved: SavedItem, planes: PlaneSettings): FurnitureItem {
     position,
     rotationY,
     modelName: saved.modelName,
+    ...(saved.type === 'custom' ? { modelScale: clampNum(saved.scale, 0.05, 50, 1) } : {}),
   }
 }
 
@@ -649,25 +651,27 @@ export const actions = {
   },
   updateItem(
     id: string,
-    patch: Partial<Pick<FurnitureItem, 'position' | 'rotationY' | 'plane'>>,
+    patch: Partial<Pick<FurnitureItem, 'position' | 'rotationY' | 'plane' | 'modelScale'>>,
     options?: { prefer?: 'y' | 'z' },
   ) {
     let activePlane = state.activePlane
     const items = state.items.map((item) => {
       if (item.id !== id) return item
       const plane = patch.plane ?? item.plane
-      if (patch.position || patch.plane) {
-        const position = projectToPlane(plane, item.type, patch.position ?? item.position, {
+      const nextPatch =
+        patch.modelScale == null ? patch : { ...patch, modelScale: clampNum(patch.modelScale, 0.05, 50, item.modelScale ?? 1) }
+      if (nextPatch.position || nextPatch.plane) {
+        const position = projectToPlane(plane, item.type, nextPatch.position ?? item.position, {
           prefer: options?.prefer,
           settings: settingsOf(),
-          yaw: patch.rotationY ?? item.rotationY,
+          yaw: nextPatch.rotationY ?? item.rotationY,
         })
         if (state.selectedId === id) activePlane = plane
-        const next = { ...item, ...patch, plane, position }
+        const next = { ...item, ...nextPatch, plane, position }
         delete next.pinned
         return next
       }
-      return { ...item, ...patch }
+      return { ...item, ...nextPatch }
     })
     set({ items, activePlane })
     persistCurrent(items)

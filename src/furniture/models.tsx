@@ -404,24 +404,25 @@ function MetodCabinet({
 }
 
 const bulb = new THREE.MeshStandardMaterial({ color: '#fff4d2', emissive: '#ffb45a', emissiveIntensity: 1.3, roughness: 0.4 })
-const shade = new THREE.MeshStandardMaterial({ color: '#c6b59a', roughness: 0.92, side: THREE.DoubleSide })
+const flangeWhite = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, metalness: 0.02, side: THREE.DoubleSide })
+const downLamp = new THREE.MeshBasicMaterial({ color: '#ffb050', side: THREE.DoubleSide, toneMapped: false })
 
-function Pendant() {
+/** Recessed ceiling light. Flange 110 mm, luminous opening 90 mm, top flush with the ceiling. */
+const DOWNLIGHT_FLANGE_M = 0.11
+const DOWNLIGHT_LIGHT_M = 0.09
+
+function Downlight() {
+  const flangeR = DOWNLIGHT_FLANGE_M / 2
+  const lightR = DOWNLIGHT_LIGHT_M / 2
   return (
-    <group name="Pendant">
-      <mesh position={[0, -0.01, 0]} castShadow material={charcoal}>
-        <cylinderGeometry args={[0.07, 0.07, 0.02, 16]} />
+    <group name="Downlight" userData={{ flangeDiameterM: DOWNLIGHT_FLANGE_M, lightDiameterM: DOWNLIGHT_LIGHT_M }}>
+      <mesh name="DownlightFlange" position={[0, -0.004, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow material={flangeWhite}>
+        <ringGeometry args={[lightR, flangeR, 48]} />
       </mesh>
-      <mesh position={[0, -0.28, 0]} material={charcoal}>
-        <cylinderGeometry args={[0.008, 0.008, 0.5, 6]} />
+      <mesh name="DownlightLamp" position={[0, -0.008, 0]} rotation={[Math.PI / 2, 0, 0]} material={downLamp}>
+        <circleGeometry args={[lightR, 40]} />
       </mesh>
-      <mesh position={[0, -0.56, 0]} castShadow material={shade}>
-        <cylinderGeometry args={[0.12, 0.07, 0.14, 16, 1, true]} />
-      </mesh>
-      <mesh position={[0, -0.58, 0]} material={bulb}>
-        <sphereGeometry args={[0.045, 12, 10]} />
-      </mesh>
-      <pointLight position={[0, -0.58, 0]} intensity={10} distance={6} decay={2} color="#ffd7a8" />
+      <pointLight position={[0, -0.12, 0]} intensity={8} distance={5} decay={2} color="#fff1d6" />
     </group>
   )
 }
@@ -466,7 +467,7 @@ function Bollard() {
 function Light({ plane }: { plane: SnapPlaneId }) {
   if (plane === 'wall') return <Sconce />
   if (plane === 'ground') return <Bollard />
-  return <Pendant />
+  return <Downlight />
 }
 
 function Placeholder({ label }: { label: string }) {
@@ -527,10 +528,24 @@ function CustomModel({ url }: { url: string }) {
   return <primitive object={scene} />
 }
 
-export function FurnitureModel({ type, modelUrl, plane = 'ground' }: { type: FurnitureType; modelUrl?: string; plane?: SnapPlaneId }) {
+export function FurnitureModel({
+  type,
+  modelUrl,
+  plane = 'ground',
+  modelScale = 1,
+}: {
+  type: FurnitureType
+  modelUrl?: string
+  plane?: SnapPlaneId
+  modelScale?: number
+}) {
   if (type === 'custom') {
     if (!modelUrl) return <Placeholder label="Re-upload GLB" />
-    return <CustomModel url={modelUrl} />
+    return (
+      <group name="ModelScale" scale={modelScale}>
+        <CustomModel url={modelUrl} />
+      </group>
+    )
   }
   if (type === 'dining') return <Dining />
   if (type === 'lounge') return <Lounge />

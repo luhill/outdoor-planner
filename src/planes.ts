@@ -400,8 +400,13 @@ export function worldPosition(
         : onFloor[1]
     return [round3(onFloor[0]), round3(y), round3(onFloor[2])]
   }
-  // Ceiling edits keep the stored height. Dragging writes a new height from the ceiling at that moment.
-  if (plane === 'roof') return [round3(stored[0]), round3(stored[1]), round3(stored[2])]
+  // Fans and lights stay on the current soffit. Ceiling width and depth do not enter that height.
+  // Anything else left on the roof keeps the height it was given.
+  if (plane === 'roof') {
+    const followsCeiling = seat?.type === 'fan' || seat?.type === 'light'
+    const y = followsCeiling ? roofHeight(stored[2], settings.roof) : stored[1]
+    return [round3(stored[0]), round3(y), round3(stored[2])]
+  }
   return [round3(stored[0]), round3(stored[1]), round3(stored[2])]
 }
 
@@ -416,7 +421,8 @@ type WorldItem = {
 /**
  * Drawn position.
  * Ground pieces ride the new floor's height and pitch. Cabinets share one run height.
- * A stored pin is ignored so a later height or pitch change can carry the piece.
+ * Fans and lights ride the ceiling height and slope. A stored pin is ignored so a later
+ * height or pitch change can carry the piece.
  */
 export function itemWorld(item: WorldItem, settings: PlaneSettings, runHeight?: number | null): Vec3 {
   return worldPosition(item.plane, item.position, settings, item, runHeight)
