@@ -11,7 +11,7 @@ import {
   sanitizeFloor,
   sanitizeGround,
   sanitizeRoof,
-  worldPosition,
+  worldToFloor,
   type FloorSettings,
   type GroundSettings,
   type PlaneSettings,
@@ -30,7 +30,6 @@ const SPLAT_KEY = 'patio-planner-splat-align'
 const SESSION_KEY = 'patio-planner-session'
 const LIBRARY_KEY = 'patio-planner-alignments'
 
-export type TransformMode = 'translate' | 'rotate'
 export type ViewMode = 'orbit' | 'walk' | 'top'
 
 export type SplatAlign = {
@@ -97,6 +96,7 @@ type Session = {
   ground: GroundSettings
   roof: RoofSettings
   floor: FloorSettings
+  showFloor: boolean
   groutMm: number
   groutColor: string
   tileId: string
@@ -108,12 +108,12 @@ type Session = {
 type State = {
   items: FurnitureItem[]
   selectedId: string | null
-  transformMode: TransformMode
   snap: boolean
   snapSize: number
   showGround: boolean
   showWall: boolean
   showRoof: boolean
+  showFloor: boolean
   activePlane: SnapPlaneId
   showGrid: boolean
   hour: number
@@ -155,12 +155,12 @@ const session = loadSession()
 let state: State = {
   items: loadCurrent(session),
   selectedId: null,
-  transformMode: 'translate',
   snap: true,
   snapSize: 0.25,
   showGround: true,
   showWall: true,
   showRoof: true,
+  showFloor: session.showFloor,
   activePlane: 'ground',
   showGrid: false,
   hour: 13,
@@ -287,24 +287,6 @@ function hydrate(saved: SavedItem, planes: PlaneSettings): FurnitureItem {
   }
 }
 
-/** Pieces sitting on the patio keep the same place on the rectangle when it grows or shrinks. */
-function followGroundResize(items: FurnitureItem[], prev: GroundSettings, next: GroundSettings) {
-  const sx = prev.width > 1e-6 ? next.width / prev.width : 1
-  const sz = prev.depth > 1e-6 ? next.depth / prev.depth : 1
-  if (Math.abs(sx - 1) < 1e-6 && Math.abs(sz - 1) < 1e-6) return items
-  return items.map((item) => {
-    if (item.plane !== 'ground') return item
-    const onSlab =
-      item.position[0] >= -0.05 &&
-      item.position[0] <= prev.width + 0.05 &&
-      item.position[2] >= -0.05 &&
-      item.position[2] <= prev.depth + 0.05
-    if (!onSlab) return item
-    const position: [number, number, number] = [round(item.position[0] * sx), 0, round(item.position[2] * sz)]
-    return { ...item, position }
-  })
-}
-
 function clearPin(item: FurnitureItem): FurnitureItem {
   if (!item.pinned) return item
   const next = { ...item }
@@ -312,12 +294,30 @@ function clearPin(item: FurnitureItem): FurnitureItem {
   return next
 }
 
-/** Remember each piece's world point so a later floor edit does not carry it along. */
-function pinItems(items: FurnitureItem[], planes: PlaneSettings) {
+/**
+ * A wider or deeper reference moves the tilt pivot. Rewrite patio coordinates so
+ * each floor piece keeps the world point it had before the size change.
+ * Pitch, roll, floor height, and floor pitch are left for the next draw, so those
+ * still carry the piece with the floor.
+ */
+function preserveWorldOnGroundSize(
+  items: FurnitureItem[],
+  prevGround: GroundSettings,
+  nextGround: GroundSettings,
+  prevFloor: FloorSettings,
+  nextFloor: FloorSettings,
+) {
+  const widthSame = Math.abs(prevGround.width - nextGround.width) < 1e-6
+  const depthSame = Math.abs(prevGround.depth - nextGround.depth) < 1e-6
+  if (widthSame && depthSame) return items.map(clearPin)
+  const sizedGround: GroundSettings = { ...nextGround, pitchDeg: prevGround.pitchDeg, rollDeg: prevGround.rollDeg }
+  const sizedFloor: FloorSettings = { ...nextFloor, height: prevFloor.height, pitchDeg: prevFloor.pitchDeg }
   return items.map((item) => {
-    if (item.pinned) return item
-    const pinned = worldPosition(item.plane, item.position, planes, item)
-    return { ...item, pinned: [pinned[0], pinned[1], pinned[2]] as [number, number, number] }
+    const next = clearPin(item)
+    if (item.plane !== 'ground') return next
+    const contact = floorToWorld(item.position[0], item.position[2], prevGround, prevFloor)
+    const patio = worldToFloor(contact, sizedGround, sizedFloor)
+    return { ...next, position: [round(patio.x), 0, round(patio.z)] as [number, number, number] }
   })
 }
 
@@ -352,6 +352,7 @@ function persistSession() {
       ground: state.ground,
       roof: state.roof,
       floor: state.floor,
+      showFloor: state.showFloor,
       groutMm: state.groutMm,
       groutColor: state.groutColor,
       tileId: storedTileId(state.tileId),
@@ -403,6 +404,7 @@ function loadSession(): Session {
     ground: { ...DEFAULT_GROUND },
     roof: { ...DEFAULT_ROOF },
     floor: { ...DEFAULT_FLOOR },
+    showFloor: true,
     groutMm: DEFAULT_GROUT_MM,
     groutColor: DEFAULT_GROUT_COLOR,
     tileId: DEFAULT_TILE_ID,
@@ -420,6 +422,7 @@ function loadSession(): Session {
         ground,
         roof: sanitizeRoof(data.roof),
         floor: sanitizeFloor(data.floor, ground),
+        showFloor: data.showFloor !== false,
         groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
         groutColor: hexColor(data.groutColor, base.groutColor),
         tileId: storedTileId(typeof data.tileId === 'string' ? data.tileId : ''),
@@ -487,7 +490,7 @@ function applyRecord(record: AlignmentRecord, status: string, extra?: Partial<St
   const roof = sanitizeRoof(record.roof)
   const floor = sanitizeFloor(record.floor, ground)
   const splatAlign = sanitizePose(record.pose)
-  const items = followGroundResize(state.items, state.ground, ground).map(clearPin)
+  const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
   set({ ground, roof, floor, splatAlign, items, status, ...extra })
   persistCurrent(items)
   persistSession()
@@ -525,9 +528,6 @@ export const actions = {
     const item = id ? state.items.find((entry) => entry.id === id) : undefined
     set({ selectedId: id, ...(item ? { activePlane: item.plane } : {}) })
   },
-  setTransformMode(transformMode: TransformMode) {
-    set({ transformMode })
-  },
   setSnap(snap: boolean) {
     set({ snap })
   },
@@ -555,6 +555,10 @@ export const actions = {
     else if (plane === 'wall') set({ showWall: visible })
     else set({ showRoof: visible })
   },
+  setShowFloor(showFloor: boolean) {
+    set({ showFloor })
+    persistSession()
+  },
   setGrid(showGrid: boolean) {
     set({ showGrid })
   },
@@ -574,7 +578,7 @@ export const actions = {
   setGround(patch: Partial<GroundSettings>) {
     const ground = sanitizeGround({ ...state.ground, ...patch })
     const floor = sanitizeFloor(state.floor, ground)
-    const items = followGroundResize(state.items, state.ground, ground).map(clearPin)
+    const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
     set({ ground, floor, items })
     persistCurrent(items)
     persistSession()
@@ -586,13 +590,12 @@ export const actions = {
       floor.right === state.floor.right &&
       floor.front === state.floor.front &&
       floor.height === state.floor.height &&
-      floor.pitchDeg === state.floor.pitchDeg
+      floor.pitchDeg === state.floor.pitchDeg &&
+      floor.clipHeight === state.floor.clipHeight
     ) {
       return
     }
-    const items = pinItems(state.items, settingsOf())
-    set({ floor, items })
-    persistCurrent(items)
+    set({ floor })
     persistSession()
   },
   setRoof(patch: Partial<RoofSettings>) {
@@ -604,8 +607,8 @@ export const actions = {
     const ground = { ...DEFAULT_GROUND }
     const roof = { ...DEFAULT_ROOF }
     const floor = { ...DEFAULT_FLOOR }
-    const items = pinItems(state.items, settingsOf())
-    set({ ground, roof, floor, items, status: 'Reference is 16.7 × 5 m. The new floor matches it. Ceiling is 16.7 × 5 m, 3.12 m at the wall, 5°.' })
+    const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
+    set({ ground, roof, floor, items, status: 'Reference is 16.70 × 5.00 m. The new floor matches it. Ceiling is 16.70 × 5.00 m, 3.12 m at the wall, 5°.' })
     persistCurrent(items)
     persistSession()
   },

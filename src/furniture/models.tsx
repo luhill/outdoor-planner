@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as THREE from 'three'
 import { CORNER_M, DINING, LOUNGE, SIDE } from './spec'
-import { usePlanner } from '../store'
+import { modelUnitScale, readAssetExtras } from './units'
+import { actions, usePlanner } from '../store'
 import type { FurnitureType, SnapPlaneId } from '../types'
 
 const wood = new THREE.MeshStandardMaterial({ color: '#a56b43', roughness: 0.68, metalness: 0.02 })
@@ -498,18 +499,19 @@ function CustomModel({ url }: { url: string }) {
             mesh.receiveShadow = true
           }
         })
-        const fit = () => new THREE.Box3().setFromObject(root)
-        let box = fit()
-        const size = box.getSize(new THREE.Vector3())
-        const maxDim = Math.max(size.x, size.y, size.z)
-        if (maxDim > 0 && (maxDim > 8 || maxDim < 0.2)) {
-          root.scale.multiplyScalar(1.6 / maxDim)
-          box = fit()
-        }
+        const finding = modelUnitScale(root, readAssetExtras(gltf.parser?.json))
+        if (finding.factor !== 1) root.scale.multiplyScalar(finding.factor)
+        root.updateWorldMatrix(true, true)
+        const box = new THREE.Box3().setFromObject(root)
         const center = box.getCenter(new THREE.Vector3())
+        const placed = box.getSize(new THREE.Vector3())
         root.position.x -= center.x
         root.position.z -= center.z
         root.position.y -= box.min.y
+        root.name = 'CustomModel'
+        root.userData.unitFinding = finding
+        root.userData.placedMax = Math.max(placed.x, placed.y, placed.z)
+        actions.setStatus(finding.note)
         setScene(root)
       },
       undefined,

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { formatHour, sunAngles } from '../calib'
-import { floorSize, itemWorld, roofHeight } from '../planes'
+import { floorSize, pieceWorld, roofHeight } from '../planes'
 import { BUILTIN_PRESETS } from '../presets'
 import { actions, usePlanner, type AlignmentRecord } from '../store'
 import { TILE_IMAGE_ACCEPT, TILE_MAP_KINDS, TILE_MAP_LABEL, type TileMapKind } from '../tileMaps'
@@ -17,13 +17,13 @@ const PLANES: { id: SnapPlaneId; label: string }[] = [
 export function Sidebar() {
   const items = usePlanner((s) => s.items)
   const selectedId = usePlanner((s) => s.selectedId)
-  const mode = usePlanner((s) => s.transformMode)
   const snap = usePlanner((s) => s.snap)
   const snapSize = usePlanner((s) => s.snapSize)
   const activePlane = usePlanner((s) => s.activePlane)
   const showGround = usePlanner((s) => s.showGround)
   const showWall = usePlanner((s) => s.showWall)
   const showRoof = usePlanner((s) => s.showRoof)
+  const showFloor = usePlanner((s) => s.showFloor)
   const showGrid = usePlanner((s) => s.showGrid)
   const splatAlign = usePlanner((s) => s.splatAlign)
   const splatCatalog = usePlanner((s) => s.splatCatalog)
@@ -149,10 +149,10 @@ export function Sidebar() {
 
         <div className="plane-group" data-testid="plane-group-ground">
           <h3>Reference ground</h3>
-          <p className="note">Match this rectangle to the floor in the splat. It does not change the new floor’s left, right, or front.</p>
+          <p className="note">Match this rectangle to the floor in the splat. Changing its size does not move pieces already placed.</p>
           <div className="grid2">
-            <NumberField label="Width (m)" testId="ground-width" step={0.1} min={2} max={40} value={ground.width} onChange={(width) => actions.setGround({ width })} />
-            <NumberField label="Depth (m)" testId="ground-depth" step={0.1} min={1} max={30} value={ground.depth} onChange={(depth) => actions.setGround({ depth })} />
+            <NumberField label="Width (m)" testId="ground-width" digits={2} step={0.1} min={2} max={40} value={ground.width} onChange={(width) => actions.setGround({ width })} />
+            <NumberField label="Depth (m)" testId="ground-depth" digits={2} step={0.1} min={1} max={30} value={ground.depth} onChange={(depth) => actions.setGround({ depth })} />
           </div>
           <div className="grid2">
             <NumberField label="Pitch (°)" testId="ground-pitch" step={0.1} min={-12} max={12} value={ground.pitchDeg} onChange={(pitchDeg) => actions.setGround({ pitchDeg })} />
@@ -160,22 +160,37 @@ export function Sidebar() {
           </div>
           <label className="check">
             <input data-testid="guide-ground" type="checkbox" checked={showGround} onChange={(e) => actions.setGuide('ground', e.target.checked)} />
-            Show reference ground · {ground.width.toFixed(1)} × {ground.depth.toFixed(1)} m
+            Show reference ground · {ground.width.toFixed(2)} × {ground.depth.toFixed(2)} m
           </label>
         </div>
 
         <div className="plane-group" data-testid="plane-group-floor">
           <h3>New floor</h3>
-          <p className="note">Positive left, right, and front grow this floor past the reference. Negative pulls that edge in. Tiles sit only here.</p>
+          <p className="note">Positive left, right, and front grow this floor past the reference. Negative pulls that edge in. Tiles sit only here. Height and pitch carry pieces with the floor. Size changes leave them where they are.</p>
           <div className="grid3">
-            <NumberField label="Left (m)" testId="floor-left" step={0.05} min={-20} max={20} value={floor.left} onChange={(left) => actions.setFloor({ left })} />
-            <NumberField label="Right (m)" testId="floor-right" step={0.05} min={-20} max={20} value={floor.right} onChange={(right) => actions.setFloor({ right })} />
-            <NumberField label="Front (m)" testId="floor-front" step={0.05} min={-20} max={20} value={floor.front} onChange={(front) => actions.setFloor({ front })} />
+            <NumberField label="Left (m)" testId="floor-left" digits={2} step={0.05} min={-20} max={20} value={floor.left} onChange={(left) => actions.setFloor({ left })} />
+            <NumberField label="Right (m)" testId="floor-right" digits={2} step={0.05} min={-20} max={20} value={floor.right} onChange={(right) => actions.setFloor({ right })} />
+            <NumberField label="Front (m)" testId="floor-front" digits={2} step={0.05} min={-20} max={20} value={floor.front} onChange={(front) => actions.setFloor({ front })} />
           </div>
           <div className="grid2">
-            <NumberField label="Height (m)" testId="floor-height" step={0.01} min={-1.5} max={1.5} value={floor.height} onChange={(height) => actions.setFloor({ height })} />
+            <NumberField label="Height (m)" testId="floor-height" digits={2} step={0.01} min={-1.5} max={1.5} value={floor.height} onChange={(height) => actions.setFloor({ height })} />
             <NumberField label="Floor pitch (°)" testId="floor-pitch" step={0.1} min={-12} max={12} value={floor.pitchDeg} onChange={(pitchDeg) => actions.setFloor({ pitchDeg })} />
           </div>
+          <label className="check">
+            <input data-testid="show-floor" type="checkbox" checked={showFloor} onChange={(e) => actions.setShowFloor(e.target.checked)} />
+            Show new floor
+          </label>
+          <NumberField
+            label="Grass mask height (m)"
+            testId="clip-height"
+            digits={2}
+            step={0.05}
+            min={0}
+            max={3}
+            value={floor.clipHeight}
+            onChange={(clipHeight) => actions.setFloor({ clipHeight })}
+          />
+          <p className="note">Hides splat points in a zone this tall above the new floor, so grass does not stick through the tiles. The zone follows the floor’s size, height, and pitch.</p>
           <p className="note" data-testid="floor-size">
             New floor {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m, {floor.height.toFixed(2)} m above the reference back edge.
           </p>
@@ -192,13 +207,13 @@ export function Sidebar() {
 
         <div className="plane-group" data-testid="plane-group-ceiling">
           <h3>Ceiling</h3>
-          <p className="note">Width and depth belong to the ceiling. Changing the floor does not grow or shrink it.</p>
+          <p className="note">Width and depth belong to the ceiling. Changing its size, height, or slope does not move pieces. Changing the floor does not resize it.</p>
           <div className="grid2">
-            <NumberField label="Width (m)" testId="roof-width" step={0.1} min={1} max={40} value={roof.width} onChange={(width) => actions.setRoof({ width })} />
-            <NumberField label="Depth (m)" testId="roof-depth" step={0.1} min={1} max={30} value={roof.depth} onChange={(depth) => actions.setRoof({ depth })} />
+            <NumberField label="Width (m)" testId="roof-width" digits={2} step={0.1} min={1} max={40} value={roof.width} onChange={(width) => actions.setRoof({ width })} />
+            <NumberField label="Depth (m)" testId="roof-depth" digits={2} step={0.1} min={1} max={30} value={roof.depth} onChange={(depth) => actions.setRoof({ depth })} />
           </div>
           <div className="grid2">
-            <NumberField label="Height at wall (m)" testId="roof-height" step={0.01} min={1.5} max={8} value={roof.wallHeight} onChange={(wallHeight) => actions.setRoof({ wallHeight })} />
+            <NumberField label="Height at wall (m)" testId="roof-height" digits={2} step={0.01} min={1.5} max={8} value={roof.wallHeight} onChange={(wallHeight) => actions.setRoof({ wallHeight })} />
             <NumberField label="Slope (°)" testId="roof-slope" step={0.1} min={-10} max={30} value={roof.slopeDeg} onChange={(slopeDeg) => actions.setRoof({ slopeDeg })} />
           </div>
           <p className="note" data-testid="ceiling-size">
@@ -342,7 +357,7 @@ export function Sidebar() {
           </label>
         </div>
         <p className="note" data-testid="cabinet-snap">
-          One cabinet color and one countertop color. Cabinets snap every 0.2 m so 60 cm and 80 cm units meet. They stay level and sit on the highest point of the floor under them.
+          One cabinet color and one countertop color. Cabinets snap every 0.2 m so 60 cm and 80 cm units meet. They stay level, and the whole run shares one height: the highest floor point under any of them.
         </p>
         <div className="catalog">
           {CATALOG.map((type) => (
@@ -366,14 +381,9 @@ export function Sidebar() {
             actions.spawn('custom', { modelUrl: URL.createObjectURL(file), modelName: file.name })
           }}
         />
-        <div className="row">
-          <button type="button" className={mode === 'translate' ? 'on' : ''} onClick={() => actions.setTransformMode('translate')}>
-            Move
-          </button>
-          <button type="button" className={mode === 'rotate' ? 'on' : ''} onClick={() => actions.setTransformMode('rotate')}>
-            Rotate
-          </button>
-        </div>
+        <p className="note" data-testid="transform-tool">
+          Move and rotate are one tool. Arrows slide the piece and the ring turns it.
+        </p>
         <label className="check">
           <input type="checkbox" checked={snap} onChange={(e) => actions.setSnap(e.target.checked)} />
           Snap
@@ -386,7 +396,7 @@ export function Sidebar() {
             <option value={0.5}>0.50 m</option>
           </select>
         </label>
-        <p className="note">Drag a piece. Floor pieces move on the new floor. Wall pieces move on X/Y. Ceiling pieces move on X/Z, and Y slides along the slope. A fan on the ceiling stays plumb. Cabinets stay level. Moving the floor or the ceiling leaves pieces where they are.</p>
+        <p className="note">Drag a piece or use the gizmo. Floor pieces ride the new floor’s height and pitch. Changing the size of the floor, the reference, or the ceiling leaves them where they are. A fan on the ceiling stays plumb. Cabinets stay level with each other.</p>
       </section>
 
       <section>
@@ -394,7 +404,7 @@ export function Sidebar() {
         {items.length === 0 && <p className="note">Nothing placed yet.</p>}
         <ul className="items">
           {items.map((item) => {
-            const world = itemWorld(item, planes)
+            const world = pieceWorld(item, items, planes)
             return (
               <li key={item.id}>
                 <button type="button" className={item.id === selectedId ? 'on' : ''} onClick={() => actions.select(item.id)}>
@@ -491,7 +501,7 @@ export function Sidebar() {
             Top
           </button>
         </div>
-        <p className="note">Walk keeps the eye at 1.7 m. WASD or arrow keys. Click the view to look around.</p>
+        <p className="note">Walk keeps the eye 1.7 m above the new floor, including its height and pitch. WASD or arrow keys. Click the view to look around.</p>
       </section>
 
       {status && (
@@ -507,7 +517,8 @@ function SelectedFields({ item, snap }: { item: FurnitureItem; snap: boolean }) 
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
   const floor = usePlanner((s) => s.floor)
-  const world = itemWorld(item, { ground, roof, floor })
+  const items = usePlanner((s) => s.items)
+  const world = pieceWorld(item, items, { ground, roof, floor })
   return (
     <div className="selected">
       <NumberField
@@ -657,6 +668,7 @@ function NumberField({
   max,
   testId,
   disabled,
+  digits,
 }: {
   label: string
   value: number
@@ -666,7 +678,11 @@ function NumberField({
   max?: number
   testId?: string
   disabled?: boolean
+  digits?: number
 }) {
+  const [focused, setFocused] = useState(false)
+  const [text, setText] = useState('')
+  const formatted = digits != null ? value.toFixed(digits) : String(roundInput(value))
   return (
     <label className="field">
       {label}
@@ -677,8 +693,14 @@ function NumberField({
         min={min}
         max={max}
         disabled={disabled}
-        value={roundInput(value)}
+        value={focused ? text : formatted}
+        onFocus={() => {
+          setFocused(true)
+          setText(formatted)
+        }}
+        onBlur={() => setFocused(false)}
         onChange={(e) => {
+          setText(e.target.value)
           const next = Number(e.target.value)
           if (!Number.isFinite(next)) return
           onChange(next)

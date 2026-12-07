@@ -53,6 +53,7 @@ export function SplatField() {
       fileName: source.name,
       fileType: toSparkType(source.kind),
       raycastable: false,
+      editable: true,
       onLoad: (loaded) => {
         if (disposed) return
         applyAlign(loaded, alignRef.current)

@@ -2,11 +2,14 @@ import { OrbitControls } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { usePlanner } from '../store'
+import { floorBasis } from './pose'
+import { floorSize, floorToWorld } from '../planes'
+import { getState, usePlanner } from '../store'
 import { Furniture } from './Furniture'
 import { Ground } from './Ground'
 import { Lighting } from './Lighting'
 import { SnapPlanes } from './SnapPlanes'
+import { SplatClip } from './SplatClip'
 import { SplatField } from './SplatField'
 
 const ORBIT_TARGET: [number, number, number] = [8.35, 1.2, 2.2]
@@ -105,12 +108,27 @@ function Walker() {
     if (right.lengthSq() > 0) right.normalize()
     camera.position.addScaledVector(forward, move * step)
     camera.position.addScaledVector(right, strafe * step)
-    camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2, 24)
-    camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.35, 18)
-    camera.position.y = 1.7
+    const { ground, floor } = getState()
+    const slab = floorSize(ground, floor)
+    camera.position.x = THREE.MathUtils.clamp(camera.position.x, Math.min(-2, slab.x0 - 1), Math.max(24, slab.x0 + slab.width + 2))
+    camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.35, Math.max(18, slab.depth + 4))
+    camera.position.y = eyeOnNewFloor(camera.position.x, camera.position.z, ground, floor)
   })
 
   return null
+}
+
+const floorNormal = new THREE.Vector3()
+const floorOrigin = new THREE.Vector3()
+
+/** Eye height is 1.7 m of world up above the new floor, including its height and pitch. */
+function eyeOnNewFloor(x: number, z: number, ground: ReturnType<typeof getState>['ground'], floor: ReturnType<typeof getState>['floor']) {
+  const origin = floorToWorld(ground.width / 2, 0, ground, floor)
+  floorOrigin.set(origin[0], origin[1], origin[2])
+  floorNormal.set(0, 1, 0).applyQuaternion(floorBasis(ground, floor))
+  if (Math.abs(floorNormal.y) < 1e-4) return floorOrigin.y + 1.7
+  const y = floorOrigin.y - (floorNormal.x * (x - floorOrigin.x) + floorNormal.z * (z - floorOrigin.z)) / floorNormal.y
+  return y + 1.7
 }
 
 function isTyping(target: EventTarget | null) {
@@ -129,6 +147,7 @@ export function Experience() {
         <Lighting hour={hour} />
       </Suspense>
       <SplatField />
+      <SplatClip />
       <Ground />
       <SnapPlanes />
       <Furniture />

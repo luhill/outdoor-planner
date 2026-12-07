@@ -57,6 +57,8 @@ export type FloorSettings = {
   height: number
   /** Pitch of the new floor, degrees. Positive drops the front edge. Added on top of the reference tilt. */
   pitchDeg: number
+  /** Height of the splat-hiding zone above this floor, metres. */
+  clipHeight: number
 }
 
 export type PlaneSettings = {
@@ -85,6 +87,7 @@ export const DEFAULT_FLOOR: FloorSettings = {
   front: 0,
   height: 0,
   pitchDeg: 0,
+  clipHeight: 0.4,
 }
 
 const DEG = Math.PI / 180
@@ -143,6 +146,7 @@ export function sanitizeFloor(input: Partial<FloorSettings> | null | undefined, 
     front: round3(front),
     height: round3(clamp(finite(input?.height, 0), -1.5, 1.5)),
     pitchDeg: round3(clamp(finite(input?.pitchDeg, 0), -12, 12)),
+    clipHeight: round3(clamp(finite(input?.clipHeight, DEFAULT_FLOOR.clipHeight), 0, 3)),
   }
 }
 
@@ -237,6 +241,30 @@ export function highestFloorY(
     }
   }
   return maxY
+}
+
+type RunItem = {
+  plane: SnapPlaneId
+  type: FurnitureType
+  position: Vec3
+  rotationY: number
+}
+
+/**
+ * One height for every cabinet on the floor.
+ * Each footprint contributes its highest floor point, and the run uses the max,
+ * so the tops stay level with each other instead of stepping down the slope.
+ */
+export function cabinetRunHeight(items: RunItem[], ground: GroundSettings, floor: FloorSettings) {
+  let maxY = -Infinity
+  for (const item of items) {
+    if (item.plane !== 'ground') continue
+    const footprint = cabinetFootprint(item.type)
+    if (!footprint) continue
+    const y = highestFloorY(item.position[0], item.position[2], item.rotationY, footprint, ground, floor)
+    if (y > maxY) maxY = y
+  }
+  return maxY === -Infinity ? null : maxY
 }
 
 /** Inverse of floorToWorld. Drops height above the new floor. */
@@ -354,13 +382,21 @@ export function projectToPlane(
 type Seat = { type: FurnitureType; rotationY: number }
 
 /** World position used to draw a piece. Ground coordinates are patio metres; this lifts them onto the new floor. */
-export function worldPosition(plane: SnapPlaneId, stored: Vec3, settings: PlaneSettings, seat?: Seat): Vec3 {
+export function worldPosition(
+  plane: SnapPlaneId,
+  stored: Vec3,
+  settings: PlaneSettings,
+  seat?: Seat,
+  runHeight?: number | null,
+): Vec3 {
   if (plane === 'ground') {
     const onFloor = floorToWorld(stored[0], stored[2], settings.ground, settings.floor)
     const footprint = seat ? cabinetFootprint(seat.type) : null
     const y =
       seat && footprint
-        ? highestFloorY(stored[0], stored[2], seat.rotationY, footprint, settings.ground, settings.floor)
+        ? runHeight != null
+          ? runHeight
+          : highestFloorY(stored[0], stored[2], seat.rotationY, footprint, settings.ground, settings.floor)
         : onFloor[1]
     return [round3(onFloor[0]), round3(y), round3(onFloor[2])]
   }
@@ -377,8 +413,15 @@ type WorldItem = {
   rotationY: number
 }
 
-/** Drawn position. A pin is the world point captured before a floor edit, so later edits leave the piece where it was. */
-export function itemWorld(item: WorldItem, settings: PlaneSettings): Vec3 {
-  if (item.pinned) return item.pinned
-  return worldPosition(item.plane, item.position, settings, item)
+/**
+ * Drawn position.
+ * Ground pieces ride the new floor's height and pitch. Cabinets share one run height.
+ * A stored pin is ignored so a later height or pitch change can carry the piece.
+ */
+export function itemWorld(item: WorldItem, settings: PlaneSettings, runHeight?: number | null): Vec3 {
+  return worldPosition(item.plane, item.position, settings, item, runHeight)
+}
+
+export function pieceWorld(item: WorldItem, items: WorldItem[], settings: PlaneSettings): Vec3 {
+  return itemWorld(item, settings, cabinetRunHeight(items, settings.ground, settings.floor))
 }

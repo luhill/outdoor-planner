@@ -181,6 +181,7 @@ function useTileMaterial(
 
 /** Tiles on the new floor only. Built-in swatches are 60 cm. A package is one sheet at the metadata size. */
 export function TileFloor() {
+  const showFloor = usePlanner((s) => s.showFloor)
   const ground = usePlanner((s) => s.ground)
   const floor = usePlanner((s) => s.floor)
   const groutMm = usePlanner((s) => s.groutMm)
@@ -231,7 +232,7 @@ export function TileFloor() {
   const centerLocalX = size.x0 + size.width / 2 - ground.width / 2
 
   return (
-    <group name="NewFloor" position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]} userData={{ width: size.width, depth: size.depth, x0: size.x0 }}>
+    <group name="NewFloor" visible={showFloor} position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]} userData={{ width: size.width, depth: size.depth, x0: size.x0 }}>
       <group position={[0, floor.height, 0]} rotation={[floorPitch, 0, 0]}>
         <mesh name="GroutBed" position={[centerLocalX, 0.002, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[size.width, size.depth]} />
