@@ -1,6 +1,8 @@
+import { useEffect, useMemo } from 'react'
+import * as THREE from 'three'
 import { frontZonePlacement } from '../floorShape'
 import { usePlanner } from '../store'
-import { useZoneMap } from './zoneTexture'
+import { useZoneMaterial, ZoneMaterial } from './zoneTexture'
 
 export function FrontStrip() {
   const ground = usePlanner((s) => s.ground)
@@ -10,7 +12,13 @@ export function FrontStrip() {
   const outlineEdited = usePlanner((s) => s.floorOutlineEdited)
   const showFloor = usePlanner((s) => s.showFloor)
   const placement = frontZonePlacement(ground, floor, zone, nodes, outlineEdited)
-  const map = useZoneMap(placement.texture, placement.uploadUrl, placement.width, placement.depth)
+  const maps = useZoneMaterial(placement.texture, placement.uploadUrl, placement.width, placement.depth, 'plane')
+  const geometry = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(Math.max(placement.width, 0.05), Math.max(placement.depth, 0.05))
+    geo.computeTangents()
+    return geo
+  }, [placement.width, placement.depth])
+  useEffect(() => () => geometry.dispose(), [geometry])
   if (!showFloor) return null
   const localX = placement.x - ground.width / 2
   return (
@@ -18,6 +26,7 @@ export function FrontStrip() {
       name="FrontStrip"
       position={[localX, 0.018, placement.z]}
       rotation={[-Math.PI / 2, 0, 0]}
+      geometry={geometry}
       userData={{
         x: placement.x,
         z: placement.z,
@@ -33,8 +42,7 @@ export function FrontStrip() {
       receiveShadow
       raycast={() => null}
     >
-      <planeGeometry args={[placement.width, placement.depth]} />
-      <meshStandardMaterial map={map} roughness={0.92} metalness={0} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
+      <ZoneMaterial maps={maps} fallbackRoughness={0.92} polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
     </mesh>
   )
 }

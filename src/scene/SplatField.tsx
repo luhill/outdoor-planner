@@ -28,9 +28,13 @@ export function SplatField() {
   const align = usePlanner((s) => s.splatAlign)
   const upload = usePlanner((s) => s.splatUpload)
   const splatFile = usePlanner((s) => s.splatFile)
+  const showSplat = usePlanner((s) => s.showSplat)
   const meshRef = useRef<SplatMesh | null>(null)
+  const sparkRef = useRef<SparkRenderer | null>(null)
   const alignRef = useRef(align)
+  const showRef = useRef(showSplat)
   alignRef.current = align
+  showRef.current = showSplat
 
   useEffect(() => {
     const source = upload
@@ -57,6 +61,7 @@ export function SplatField() {
       onLoad: (loaded) => {
         if (disposed) return
         applyAlign(loaded, alignRef.current)
+        loaded.visible = showRef.current
         const count = loaded.packedSplats?.numSplats ?? loaded.splats?.getNumSplats()
         actions.setSplatLabel(count != null ? `Loaded ${source.name} (${count.toLocaleString()} splats)` : `Loaded ${source.name}`)
         invalidate()
@@ -64,7 +69,11 @@ export function SplatField() {
     })
     mesh.frustumCulled = false
     applyAlign(mesh, alignRef.current)
+    mesh.visible = showRef.current
+    spark.name = 'SplatSpark'
+    spark.visible = showRef.current
     meshRef.current = mesh
+    sparkRef.current = spark
     scene.add(spark)
     scene.add(mesh)
     mesh.initialized.catch((error: unknown) => {
@@ -76,6 +85,7 @@ export function SplatField() {
     return () => {
       disposed = true
       meshRef.current = null
+      sparkRef.current = null
       scene.remove(mesh)
       scene.remove(spark)
       mesh.dispose()
@@ -86,10 +96,13 @@ export function SplatField() {
 
   useEffect(() => {
     const mesh = meshRef.current
-    if (!mesh) return
-    applyAlign(mesh, align)
+    if (mesh) {
+      applyAlign(mesh, align)
+      mesh.visible = showSplat
+    }
+    if (sparkRef.current) sparkRef.current.visible = showSplat
     invalidate()
-  }, [align, invalidate])
+  }, [align, showSplat, invalidate])
 
   return null
 }

@@ -109,6 +109,8 @@ button span { display: block; color: #6a645c; font-size: 12px; }
 
 .row { display: flex; gap: 6px; margin-top: 8px; }
 .row button { flex: 1; text-align: center; }
+.texture-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.texture-row button { flex: 1 1 45%; text-align: center; }
 
 .grid2, .grid3 { display: grid; gap: 6px; margin-top: 8px; }
 .grid2 { grid-template-columns: 1fr 1fr; }

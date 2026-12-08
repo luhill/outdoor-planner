@@ -4,7 +4,7 @@ import { floorSize, type FloorSettings, type GroundSettings } from './planes'
 
 export type FloorNode = { id: string; x: number; z: number }
 
-export type FrontTexture = 'grass' | 'pebbles' | 'upload'
+export type FrontTexture = 'grass' | 'turf' | 'cobble' | 'granite' | 'upload'
 
 export type FrontZone = {
   /** False uses a strip derived from the current floor. Moving or resizing locks it. */
@@ -250,5 +250,6 @@ export function polygonGeometry(local: { x: number; z: number }[], y = 0.012) {
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
   geo.setAttribute('uv2', new THREE.BufferAttribute(uv.slice(), 2))
   geo.computeBoundingBox()
+  geo.computeTangents()
   return geo
 }

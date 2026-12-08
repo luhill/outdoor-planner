@@ -7,6 +7,7 @@ import { BUILTIN_PRESETS } from '../presets'
 import { actions, usePlanner, type AlignmentRecord } from '../store'
 import { TILE_IMAGE_ACCEPT, TILE_MAP_KINDS, TILE_MAP_LABEL, type TileMapKind } from '../tileMaps'
 import { BUILTIN_TILES } from '../textures'
+import { ZONE_MATERIALS, ZONE_TEXTURE_IDS } from '../zoneMaterials'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SnapPlaneId } from '../types'
 
 const CATALOG: FurnitureType[] = ['cabinet60', 'cabinet60open', 'cabinet80', 'cabinet80open', 'corner', 'wine', 'gas', 'kamado', 'sink', 'fan', 'light', 'dining', 'lounge', 'side', 'planter', 'firepit']
@@ -26,6 +27,7 @@ export function Sidebar() {
   const showWall = usePlanner((s) => s.showWall)
   const showRoof = usePlanner((s) => s.showRoof)
   const showFloor = usePlanner((s) => s.showFloor)
+  const showSplat = usePlanner((s) => s.showSplat)
   const showGrid = usePlanner((s) => s.showGrid)
   const splatAlign = usePlanner((s) => s.splatAlign)
   const splatCatalog = usePlanner((s) => s.splatCatalog)
@@ -110,6 +112,10 @@ export function Sidebar() {
         <p className="note splat-name" data-testid="splat-label">
           {splatLabel}
         </p>
+        <label className="check">
+          <input data-testid="show-splat" type="checkbox" checked={showSplat} onChange={(e) => actions.setShowSplat(e.target.checked)} />
+          Show splat
+        </label>
         <button type="button" className="wide" data-testid="splat-upload" onClick={() => splatInput.current?.click()}>
           Load splat
         </button>
@@ -144,7 +150,7 @@ export function Sidebar() {
             Clear upload
           </button>
         )}
-        <p className="note">Load a .ply or .splat here. It stays on this computer. Pose is position, rotation in degrees, and one scale.</p>
+        <p className="note">Load a .ply or .splat here. It stays on this computer. Show splat hides the scan and leaves it loaded. Pose is position, rotation in degrees, and one scale.</p>
         <div className="grid3">
           <NumberField label="X" testId="align-x" step={0.1} value={splatAlign.x} onChange={(x) => actions.setSplatAlign({ x })} />
           <NumberField label="Y" testId="align-y" step={0.1} value={splatAlign.y} onChange={(y) => actions.setSplatAlign({ y })} />
@@ -248,7 +254,7 @@ export function Sidebar() {
           </div>
           <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape. Click a handle, then Delete node, to remove it. A shape keeps at least three nodes. Done hides the handles and keeps the outline.</p>
           <h3>Front strip</h3>
-          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and 30 cm past the tiles. The corner you set is the far right, furthest from the wall. Width grows to the left from there. Depth grows toward the wall. Grass, pebbles, or an upload, separate from the tile package.</p>
+          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and 30 cm past the tiles. The corner you set is the far right, furthest from the wall. Width grows to the left from there. Depth grows toward the wall. Grass, fake turf, river cobble, crushed granite, or an upload, separate from the tile package.</p>
           <div className="grid2">
             <NumberField label="Far right corner (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.rightX} onChange={(x) => actions.setFrontZone({ x })} />
             <NumberField label="Corner from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.outerZ} onChange={(z) => actions.setFrontZone({ z })} />
@@ -257,13 +263,12 @@ export function Sidebar() {
             <NumberField label="Strip width (m)" testId="strip-width" digits={2} step={0.05} min={0.3} max={40} value={strip.width} onChange={(width) => actions.setFrontZone({ width })} />
             <NumberField label="Strip depth (m)" testId="strip-depth" digits={2} step={0.05} min={0.05} max={8} value={strip.depth} onChange={(depth) => actions.setFrontZone({ depth })} />
           </div>
-          <div className="row">
-            <button type="button" data-testid="strip-grass" className={strip.texture === 'grass' ? 'on' : ''} onClick={() => actions.setFrontZone({ texture: 'grass' })}>
-              Grass
-            </button>
-            <button type="button" data-testid="strip-pebbles" className={strip.texture === 'pebbles' ? 'on' : ''} onClick={() => actions.setFrontZone({ texture: 'pebbles' })}>
-              Pebbles
-            </button>
+          <div className="texture-row">
+            {ZONE_TEXTURE_IDS.map((id) => (
+              <button key={id} type="button" data-testid={`strip-${id}`} className={strip.texture === id ? 'on' : ''} onClick={() => actions.setFrontZone({ texture: id })}>
+                {ZONE_MATERIALS[id].label}
+              </button>
+            ))}
           </div>
           <label className="file">
             Upload strip texture
@@ -279,7 +284,7 @@ export function Sidebar() {
             />
           </label>
           <h3>Left zone</h3>
-          <p className="note">Its own shape under the tiles, separate from the tile handles. Drag its nodes to reshape it. Click a handle, then Delete node, to remove it. Done hides the handles and keeps the shape. Grass, pebbles, or an upload, same choices as the strip.</p>
+          <p className="note">Its own shape under the tiles, separate from the tile handles. Drag its nodes to reshape it. Click a handle, then Delete node, to remove it. Done hides the handles and keeps the shape. Grass, fake turf, river cobble, crushed granite, or an upload, same choices as the strip.</p>
           <div className="row">
             {sideZone.handles ? (
               <>
@@ -304,13 +309,12 @@ export function Sidebar() {
               </button>
             )}
           </div>
-          <div className="row">
-            <button type="button" data-testid="side-grass" className={sideZone.texture === 'grass' ? 'on' : ''} onClick={() => actions.setSideZone({ texture: 'grass' })}>
-              Grass
-            </button>
-            <button type="button" data-testid="side-pebbles" className={sideZone.texture === 'pebbles' ? 'on' : ''} onClick={() => actions.setSideZone({ texture: 'pebbles' })}>
-              Pebbles
-            </button>
+          <div className="texture-row">
+            {ZONE_TEXTURE_IDS.map((id) => (
+              <button key={id} type="button" data-testid={`side-${id}`} className={sideZone.texture === id ? 'on' : ''} onClick={() => actions.setSideZone({ texture: id })}>
+                {ZONE_MATERIALS[id].label}
+              </button>
+            ))}
           </div>
           <label className="file">
             Upload left zone texture

@@ -109,6 +109,7 @@ type Session = {
   roof: RoofSettings
   floor: FloorSettings
   showFloor: boolean
+  showSplat: boolean
   groutMm: number
   groutColor: string
   tileId: string
@@ -131,6 +132,7 @@ type State = {
   showWall: boolean
   showRoof: boolean
   showFloor: boolean
+  showSplat: boolean
   activePlane: SnapPlaneId
   showGrid: boolean
   hour: number
@@ -185,6 +187,7 @@ let state: State = {
   showWall: true,
   showRoof: true,
   showFloor: session.showFloor,
+  showSplat: session.showSplat,
   activePlane: 'ground',
   showGrid: false,
   hour: 13,
@@ -401,7 +404,7 @@ function sanitizeFrontZone(value: unknown): FrontZone {
   const base = { ...DEFAULT_FRONT_ZONE }
   if (!value || typeof value !== 'object') return base
   const rec = value as Partial<FrontZone>
-  const texture: FrontTexture = rec.texture === 'pebbles' || rec.texture === 'grass' ? rec.texture : 'grass'
+  const texture = zoneTexture(rec.texture)
   return {
     edited: rec.edited === true,
     x: clampNum(rec.x, -30, 50, 0),
@@ -422,7 +425,9 @@ function persistedFrontZone(zone: FrontZone): FrontZone {
 }
 
 function zoneTexture(value: unknown): FrontTexture {
-  return value === 'pebbles' || value === 'grass' ? value : 'grass'
+  if (value === 'pebbles') return 'cobble'
+  if (value === 'grass' || value === 'turf' || value === 'cobble' || value === 'granite') return value
+  return 'grass'
 }
 
 function sanitizeSideZone(value: unknown): SideZone {
@@ -499,6 +504,7 @@ function persistSession() {
       roof: state.roof,
       floor: state.floor,
       showFloor: state.showFloor,
+      showSplat: state.showSplat,
       groutMm: state.groutMm,
       groutColor: state.groutColor,
       tileId: storedTileId(state.tileId),
@@ -556,6 +562,7 @@ function loadSession(): Session {
     roof: { ...DEFAULT_ROOF },
     floor: { ...DEFAULT_FLOOR },
     showFloor: true,
+    showSplat: true,
     groutMm: DEFAULT_GROUT_MM,
     groutColor: DEFAULT_GROUT_COLOR,
     tileId: DEFAULT_TILE_ID,
@@ -579,6 +586,7 @@ function loadSession(): Session {
         roof: sanitizeRoof(data.roof),
         floor: sanitizeFloor(data.floor, ground),
         showFloor: data.showFloor !== false,
+        showSplat: data.showSplat !== false,
         groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
         groutColor: hexColor(data.groutColor, base.groutColor),
         tileId: storedTileId(typeof data.tileId === 'string' ? data.tileId : ''),
@@ -718,6 +726,10 @@ export const actions = {
   },
   setShowFloor(showFloor: boolean) {
     set({ showFloor })
+    persistSession()
+  },
+  setShowSplat(showSplat: boolean) {
+    set({ showSplat })
     persistSession()
   },
   setGrid(showGrid: boolean) {

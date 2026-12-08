@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { polygonGeometry } from '../floorShape'
 import { floorSize } from '../planes'
@@ -300,7 +300,9 @@ export function TileFloor() {
   return (
     <group name="NewFloor" visible={showFloor} position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]} userData={{ width: size.width, depth: size.depth, x0: size.x0 }}>
       <group position={[0, floor.height, 0]} rotation={[floorPitch, 0, 0]}>
-        <SideZone />
+        <Suspense fallback={null}>
+          <SideZone />
+        </Suspense>
         {polygon && polyGeo ? (
           <mesh name="FloorPolygon" geometry={polyGeo} material={material} receiveShadow userData={{ edited: true, nodes: floorNodes.length }} />
         ) : (
@@ -343,7 +345,9 @@ export function TileFloor() {
             onMove={(id, x, z) => actions.moveSideNode(id, x, z)}
           />
         )}
-        <FrontStrip />
+        <Suspense fallback={null}>
+          <FrontStrip />
+        </Suspense>
       </group>
     </group>
   )

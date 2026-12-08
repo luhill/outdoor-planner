@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react'
+import * as THREE from 'three'
 import { polygonGeometry, sideZoneBox, sideZonePoints } from '../floorShape'
 import { usePlanner } from '../store'
-import { useZoneMap } from './zoneTexture'
+import { useZoneMaterial, ZoneMaterial } from './zoneTexture'
 
 export function SideZone() {
   const ground = usePlanner((s) => s.ground)
@@ -22,7 +23,7 @@ export function SideZone() {
   }
   const spanX = Math.max(maxX - minX, 0.3)
   const spanZ = Math.max(maxZ - minZ, 0.3)
-  const map = useZoneMap(side.texture, side.uploadUrl, edited ? spanX : box.width, edited ? spanZ : box.depth)
+  const maps = useZoneMaterial(side.texture, side.uploadUrl, edited ? spanX : box.width, edited ? spanZ : box.depth, edited ? 'metres' : 'plane')
   const geometry = useMemo(() => {
     if (!edited) return null
     return polygonGeometry(
@@ -30,7 +31,13 @@ export function SideZone() {
       0.004,
     )
   }, [edited, points, ground.width])
+  const plane = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(Math.max(box.width, 0.05), Math.max(box.depth, 0.05))
+    geo.computeTangents()
+    return geo
+  }, [box.width, box.depth])
   useEffect(() => () => geometry?.dispose(), [geometry])
+  useEffect(() => () => plane.dispose(), [plane])
   if (!showFloor) return null
 
   const userData = {
@@ -46,7 +53,7 @@ export function SideZone() {
     points: points.length,
     texture: side.texture,
   }
-  const material = <meshStandardMaterial map={map} roughness={0.94} metalness={0} polygonOffset polygonOffsetFactor={2} polygonOffsetUnits={2} />
+  const material = <ZoneMaterial maps={maps} fallbackRoughness={0.94} polygonOffsetFactor={2} polygonOffsetUnits={2} />
   if (edited && geometry) {
     return (
       <mesh name="SideZone" geometry={geometry} renderOrder={1} receiveShadow raycast={() => null} userData={userData}>
@@ -59,12 +66,12 @@ export function SideZone() {
       name="SideZone"
       position={[box.x - ground.width / 2, 0.004, box.z]}
       rotation={[-Math.PI / 2, 0, 0]}
+      geometry={plane}
       renderOrder={1}
       receiveShadow
       raycast={() => null}
       userData={userData}
     >
-      <planeGeometry args={[box.width, box.depth]} />
       {material}
     </mesh>
   )
