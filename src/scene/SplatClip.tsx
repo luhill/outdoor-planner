@@ -16,7 +16,8 @@ const CLIP_BELOW_M = 40
 /**
  * Spark hides splat points inside a box on the new floor: the user-set height
  * above the tiles, and the column under the floor inside the same footprint.
- * The box uses the floor's position, size, and pitch.
+ * The box uses the floor's position, size, and pitch. It is not drawn in the
+ * scene, so furniture, cabinets, lights, fans, and models stay unmarked.
  */
 function placeClip(edit: SplatEdit, frame: THREE.Group, sdf: SplatEditSdf, ground: GroundSettings, floor: FloorSettings, showFloor: boolean) {
   const active = showFloor && floor.clipHeight > 0.001
@@ -88,22 +89,5 @@ export function SplatClip() {
     placeClip(edit, frame, sdf, ground, floor, showFloor)
   }, [ground, floor, showFloor])
 
-  if (!showFloor || floor.clipHeight <= 0.001) return null
-  const size = floorSize(ground, floor)
-  const centerLocalX = size.x0 + size.width / 2 - ground.width / 2
-  return (
-    <group name="SplatClipGuide" position={[ground.width / 2, 0, 0]} rotation={[ground.pitchDeg * DEG, 0, ground.rollDeg * DEG]}>
-      <group position={[0, floor.height, 0]} rotation={[floor.pitchDeg * DEG, 0, 0]}>
-        <mesh
-          name="SplatClipZone"
-          position={[centerLocalX, floor.clipHeight / 2, size.depth / 2]}
-          userData={{ width: size.width, depth: size.depth, height: floor.clipHeight }}
-          raycast={() => null}
-        >
-          <boxGeometry args={[size.width, floor.clipHeight, size.depth]} />
-          <meshBasicMaterial color="#7d6b4a" transparent opacity={0.14} depthWrite={false} toneMapped={false} />
-        </mesh>
-      </group>
-    </group>
-  )
+  return null
 }

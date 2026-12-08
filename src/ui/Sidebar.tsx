@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { libraryModelUrl } from '../libraryModels'
 import { formatHour, sunAngles } from '../calib'
+import { frontZonePlacement } from '../floorShape'
 import { floorSize, pieceWorld, roofHeight } from '../planes'
 import { BUILTIN_PRESETS } from '../presets'
 import { actions, usePlanner, type AlignmentRecord } from '../store'
@@ -34,6 +35,9 @@ export function Sidebar() {
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
   const floor = usePlanner((s) => s.floor)
+  const floorNodes = usePlanner((s) => s.floorNodes)
+  const floorOutlineEdited = usePlanner((s) => s.floorOutlineEdited)
+  const frontZone = usePlanner((s) => s.frontZone)
   const cabinetColor = usePlanner((s) => s.cabinetColor)
   const counterColor = usePlanner((s) => s.counterColor)
   const groutMm = usePlanner((s) => s.groutMm)
@@ -77,6 +81,7 @@ export function Sidebar() {
   const outerSoffit = roofHeight(roof.depth, roof)
   const rise = outerSoffit - roof.wallHeight
   const newFloor = floorSize(ground, floor)
+  const strip = frontZonePlacement(ground, floor, frontZone)
   const selectedPackage = tilePackages.find((tile) => tile.id === tileId) ?? null
   const tileName =
     BUILTIN_TILES.find((tile) => tile.id === tileId)?.name ??
@@ -210,10 +215,53 @@ export function Sidebar() {
             value={floor.clipHeight}
             onChange={(clipHeight) => actions.setFloor({ clipHeight })}
           />
-          <p className="note">Hides splat points above the new floor, up to this height, and anything under the floor inside the same footprint. The zone follows the floor’s size, height, and pitch.</p>
+          <p className="note">Hides splat points above the new floor, up to this height, and anything under the floor inside the same footprint. It does not draw on furniture, cabinets, lights, fans, or models.</p>
           <p className="note" data-testid="floor-size">
             New floor {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m, {floor.height.toFixed(2)} m above the reference back edge.
+            {floorOutlineEdited ? ' Tiles follow the dragged outline.' : ' Tiles fill this rectangle until a node is dragged.'}
           </p>
+          <div className="row">
+            <button type="button" data-testid="add-floor-node" onClick={() => actions.addFloorNode()}>
+              {floorNodes.length === 0 ? 'Add floor nodes' : 'Add floor node'}
+            </button>
+            {floorNodes.length > 0 && (
+              <button type="button" className="ghost" data-testid="reset-floor-outline" onClick={() => actions.resetFloorOutline()}>
+                Reset outline
+              </button>
+            )}
+          </div>
+          <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape.</p>
+          <h3>Front strip</h3>
+          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and runs 30 cm past the tiles. Grass, pebbles, or an upload, separate from the tile package.</p>
+          <div className="grid2">
+            <NumberField label="Center along wall (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.x} onChange={(x) => actions.setFrontZone({ x })} />
+            <NumberField label="Center from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.z} onChange={(z) => actions.setFrontZone({ z })} />
+          </div>
+          <div className="grid2">
+            <NumberField label="Strip width (m)" testId="strip-width" digits={2} step={0.05} min={0.3} max={40} value={strip.width} onChange={(width) => actions.setFrontZone({ width })} />
+            <NumberField label="Strip depth (m)" testId="strip-depth" digits={2} step={0.05} min={0.05} max={8} value={strip.depth} onChange={(depth) => actions.setFrontZone({ depth })} />
+          </div>
+          <div className="row">
+            <button type="button" data-testid="strip-grass" className={strip.texture === 'grass' ? 'on' : ''} onClick={() => actions.setFrontZone({ texture: 'grass' })}>
+              Grass
+            </button>
+            <button type="button" data-testid="strip-pebbles" className={strip.texture === 'pebbles' ? 'on' : ''} onClick={() => actions.setFrontZone({ texture: 'pebbles' })}>
+              Pebbles
+            </button>
+          </div>
+          <label className="file">
+            Upload strip texture
+            <input
+              data-testid="strip-upload"
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) actions.setFrontZoneUpload(file)
+                e.target.value = ''
+              }}
+            />
+          </label>
         </div>
 
         <div className="plane-group" data-testid="plane-group-wall">

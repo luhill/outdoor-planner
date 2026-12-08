@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { polygonGeometry } from '../floorShape'
 import { floorSize } from '../planes'
 import { usePlanner, type TileUpload } from '../store'
+import { FloorOutline } from './FloorOutline'
+import { FrontStrip } from './FrontStrip'
 import type { TilePackage } from '../tilePackages'
 import { TILE_MAP_KINDS, normalIsDirectX, type TileMapKind } from '../tileMaps'
 import { builtinTileTexture } from '../textures'
@@ -190,7 +193,10 @@ export function TileFloor() {
   const uploads = usePlanner((s) => s.tileUploads)
   const packages = usePlanner((s) => s.tilePackages)
   const heightMm = usePlanner((s) => s.tileHeightMm)
+  const floorNodes = usePlanner((s) => s.floorNodes)
+  const floorOutlineEdited = usePlanner((s) => s.floorOutlineEdited)
   const size = floorSize(ground, floor)
+  const polygon = floorOutlineEdited && floorNodes.length >= 3
   const tiles = useMemo(() => tileLayout(size.width, size.depth, groutMm), [size.width, size.depth, groutMm])
   const { material, ready, sheet } = useTileMaterial(tileId, uploads, packages, heightMm, size.width, size.depth)
   const meshRef = useRef<THREE.InstancedMesh>(null)
@@ -226,6 +232,61 @@ export function TileFloor() {
     mesh.instanceMatrix.needsUpdate = true
   }, [tiles, ground.width, size.x0, ready, sheet])
 
+  const polyGeo = useMemo(() => {
+    if (!polygon) return null
+    return polygonGeometry(
+      floorNodes.map((node) => ({ x: node.x - ground.width / 2, z: node.z })),
+      0.012,
+    )
+  }, [polygon, floorNodes, ground.width])
+  const wasPolygon = useRef(false)
+
+  useEffect(() => {
+    return () => {
+      polyGeo?.dispose()
+    }
+  }, [polyGeo])
+
+  useEffect(() => {
+    const source = sourceMaps(tileId, uploads, packages)
+    const applyRepeat = (rx: number, ry: number) => {
+      for (const kind of TILE_MAP_KINDS) {
+        const tex = material[kind]
+        if (!tex) continue
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+        tex.repeat.set(rx, ry)
+        tex.needsUpdate = true
+      }
+    }
+    if (polygon) {
+      const rx = source.sheet ? 1 / source.sheet.widthM : 1 / TILE_M
+      const ry = source.sheet ? 1 / source.sheet.heightM : 1 / TILE_M
+      applyRepeat(rx, ry)
+      if (material.displacementMap) {
+        const scale = heightMm / 1000
+        material.displacementScale = scale
+        material.displacementBias = -scale / 2
+      }
+      wasPolygon.current = true
+      return
+    }
+    if (!wasPolygon.current) return
+    if (source.sheet) {
+      applyRepeat(size.width / source.sheet.widthM, size.depth / source.sheet.heightM)
+      const scale = material.displacementMap ? heightMm / 1000 : 0
+      material.displacementScale = scale
+      material.displacementBias = -scale / 2
+    } else {
+      applyRepeat(1, 1)
+      if (material.displacementMap) {
+        const scale = heightMm / 1000 / TILE_M
+        material.displacementScale = scale
+        material.displacementBias = -scale / 2
+      }
+    }
+    wasPolygon.current = false
+  }, [polygon, material, ready, size.width, size.depth, heightMm, tileId, uploads, packages])
+
   const refPitch = (ground.pitchDeg * Math.PI) / 180
   const refRoll = (ground.rollDeg * Math.PI) / 180
   const floorPitch = (floor.pitchDeg * Math.PI) / 180
@@ -234,18 +295,26 @@ export function TileFloor() {
   return (
     <group name="NewFloor" visible={showFloor} position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]} userData={{ width: size.width, depth: size.depth, x0: size.x0 }}>
       <group position={[0, floor.height, 0]} rotation={[floorPitch, 0, 0]}>
-        <mesh name="GroutBed" position={[centerLocalX, 0.002, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[size.width, size.depth]} />
-          <meshStandardMaterial color={groutColor} roughness={0.96} />
-        </mesh>
-        {sheet && sheetGeo ? (
-          <mesh name="FloorTiles" geometry={sheetGeo} material={material} position={[centerLocalX, 0.012, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow />
+        {polygon && polyGeo ? (
+          <mesh name="FloorPolygon" geometry={polyGeo} material={material} receiveShadow userData={{ edited: true, nodes: floorNodes.length }} />
         ) : (
-          <instancedMesh ref={meshRef} args={[cellGeo, material, CAP]} name="FloorTiles" receiveShadow frustumCulled={false} dispose={null} />
+          <>
+            <mesh name="GroutBed" position={[centerLocalX, 0.002, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+              <planeGeometry args={[size.width, size.depth]} />
+              <meshStandardMaterial color={groutColor} roughness={0.96} />
+            </mesh>
+            {sheet && sheetGeo ? (
+              <mesh name="FloorTiles" geometry={sheetGeo} material={material} position={[centerLocalX, 0.012, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow />
+            ) : (
+              <instancedMesh ref={meshRef} args={[cellGeo, material, CAP]} name="FloorTiles" receiveShadow frustumCulled={false} dispose={null} />
+            )}
+            <group name="NewFloorEdge" position={[centerLocalX, 0.015, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+              <GuideFill width={size.width} height={size.depth} fill="#c4a574" edge="#6b4a22" opacity={0.14} />
+            </group>
+          </>
         )}
-        <group name="NewFloorEdge" position={[centerLocalX, 0.015, size.depth / 2]} rotation={[-Math.PI / 2, 0, 0]}>
-          <GuideFill width={size.width} height={size.depth} fill="#c4a574" edge="#6b4a22" opacity={0.14} />
-        </group>
+        <FloorOutline />
+        <FrontStrip />
       </group>
     </group>
   )

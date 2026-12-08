@@ -480,7 +480,7 @@ function Placeholder({ label }: { label: string }) {
   )
 }
 
-function CustomModel({ url }: { url: string }) {
+function CustomModel({ url, plane }: { url: string; plane: SnapPlaneId }) {
   const [scene, setScene] = useState<THREE.Group | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -509,6 +509,26 @@ function CustomModel({ url }: { url: string }) {
         root.position.x -= center.x
         root.position.z -= center.z
         root.position.y -= box.min.y
+        const span = Math.max(placed.x, placed.z, 1e-4)
+        const flat = plane === 'ground' && (placed.y < 0.03 || (placed.y < 0.08 && placed.y < span * 0.05))
+        if (flat) {
+          const lift = 0.025
+          root.position.y += lift
+          root.userData.floorLift = lift
+          root.traverse((child) => {
+            const mesh = child as THREE.Mesh
+            if (!mesh.isMesh) return
+            mesh.renderOrder = 3
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+            for (const mat of mats) {
+              if (!mat) continue
+              mat.side = THREE.DoubleSide
+              mat.polygonOffset = true
+              mat.polygonOffsetFactor = -4
+              mat.polygonOffsetUnits = -4
+            }
+          })
+        }
         root.name = 'CustomModel'
         root.userData.unitFinding = finding
         root.userData.placedMax = Math.max(placed.x, placed.y, placed.z)
@@ -521,7 +541,7 @@ function CustomModel({ url }: { url: string }) {
     return () => {
       alive = false
     }
-  }, [url])
+  }, [url, plane])
 
   if (failed) return <Placeholder label="Could not read model" />
   if (!scene) return <Placeholder label="Loading model" />
@@ -543,7 +563,7 @@ export function FurnitureModel({
     if (!modelUrl) return <Placeholder label="Re-upload GLB" />
     return (
       <group name="ModelScale" scale={modelScale}>
-        <CustomModel url={modelUrl} />
+        <CustomModel url={modelUrl} plane={plane} />
       </group>
     )
   }

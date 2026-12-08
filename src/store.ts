@@ -23,6 +23,7 @@ import { BUILTIN_PRESETS, parseLayout, serializeLayout } from './presets'
 import { fingerprintBytes, splatKind, type SplatKind } from './splats'
 import { TILE_MAP_LABEL, classifyTileMap, isTileImage, type TileMapKind } from './tileMaps'
 import type { TilePackage } from './tilePackages'
+import { DEFAULT_FRONT_ZONE, frontZonePlacement, rectangleNodes, type FloorNode, type FrontTexture, type FrontZone } from './floorShape'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SavedItem, type UserPreset } from './types'
 
 const CURRENT_KEY = 'patio-planner-current'
@@ -104,6 +105,9 @@ type Session = {
   tileHeightMm: number
   cabinetColor: string
   counterColor: string
+  floorNodes: FloorNode[]
+  floorOutlineEdited: boolean
+  frontZone: FrontZone
 }
 
 type State = {
@@ -141,6 +145,9 @@ type State = {
   tileHeightMm: number
   cabinetColor: string
   counterColor: string
+  floorNodes: FloorNode[]
+  floorOutlineEdited: boolean
+  frontZone: FrontZone
 }
 
 const interaction = {
@@ -188,6 +195,9 @@ let state: State = {
   tileHeightMm: session.tileHeightMm,
   cabinetColor: session.cabinetColor,
   counterColor: session.counterColor,
+  floorNodes: session.floorNodes,
+  floorOutlineEdited: session.floorOutlineEdited,
+  frontZone: session.frontZone,
 }
 
 const listeners = new Set<() => void>()
@@ -353,6 +363,48 @@ function storedTileId(id: string) {
   return builtinTile(id) || id.startsWith('pkg:') ? id : DEFAULT_TILE_ID
 }
 
+function sanitizeFloorNodes(value: unknown): FloorNode[] {
+  if (!Array.isArray(value)) return []
+  const nodes: FloorNode[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue
+    const rec = entry as { id?: unknown; x?: unknown; z?: unknown }
+    if (typeof rec.id !== 'string' || !rec.id) continue
+    if (!Number.isFinite(rec.x) || !Number.isFinite(rec.z)) continue
+    nodes.push({ id: rec.id, x: rec.x as number, z: rec.z as number })
+    if (nodes.length >= 32) break
+  }
+  return nodes
+}
+
+function sanitizeFrontZone(value: unknown): FrontZone {
+  const base = { ...DEFAULT_FRONT_ZONE }
+  if (!value || typeof value !== 'object') return base
+  const rec = value as Partial<FrontZone>
+  const texture: FrontTexture = rec.texture === 'pebbles' || rec.texture === 'grass' ? rec.texture : 'grass'
+  return {
+    edited: rec.edited === true,
+    x: clampNum(rec.x, -30, 50, 0),
+    z: clampNum(rec.z, -5, 40, 0),
+    width: clampNum(rec.width, 0.3, 40, 0.3),
+    depth: clampNum(rec.depth, 0.05, 8, 0.3),
+    texture,
+    uploadUrl: null,
+  }
+}
+
+function persistedFrontZone(zone: FrontZone): FrontZone {
+  return {
+    ...zone,
+    texture: zone.texture === 'upload' ? 'grass' : zone.texture,
+    uploadUrl: null,
+  }
+}
+
+function freshRectangle(ground: GroundSettings, floor: FloorSettings, existing: FloorNode[] = []) {
+  return rectangleNodes(ground, floor, existing).map((node) => ({ ...node, id: node.id || uid() }))
+}
+
 function persistSession() {
   try {
     const payload: Session = {
@@ -367,6 +419,9 @@ function persistSession() {
       tileHeightMm: state.tileHeightMm,
       cabinetColor: state.cabinetColor,
       counterColor: state.counterColor,
+      floorNodes: state.floorNodes,
+      floorOutlineEdited: state.floorOutlineEdited,
+      frontZone: persistedFrontZone(state.frontZone),
     }
     localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
   } catch {
@@ -419,6 +474,9 @@ function loadSession(): Session {
     tileHeightMm: DEFAULT_TILE_HEIGHT_MM,
     cabinetColor: DEFAULT_CABINET_COLOR,
     counterColor: DEFAULT_COUNTER_COLOR,
+    floorNodes: [],
+    floorOutlineEdited: false,
+    frontZone: { ...DEFAULT_FRONT_ZONE },
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY)
@@ -437,6 +495,9 @@ function loadSession(): Session {
         tileHeightMm: clampNum(data.tileHeightMm, 0, 20, DEFAULT_TILE_HEIGHT_MM),
         cabinetColor: hexColor(data.cabinetColor, base.cabinetColor),
         counterColor: hexColor(data.counterColor, base.counterColor),
+        floorNodes: sanitizeFloorNodes(data.floorNodes),
+        floorOutlineEdited: data.floorOutlineEdited === true,
+        frontZone: sanitizeFrontZone(data.frontZone),
       }
     }
   } catch {
@@ -587,7 +648,8 @@ export const actions = {
     const ground = sanitizeGround({ ...state.ground, ...patch })
     const floor = sanitizeFloor(state.floor, ground)
     const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
-    set({ ground, floor, items })
+    const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(ground, floor, state.floorNodes) : state.floorNodes
+    set({ ground, floor, items, floorNodes })
     persistCurrent(items)
     persistSession()
   },
@@ -603,7 +665,66 @@ export const actions = {
     ) {
       return
     }
-    set({ floor })
+    const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(state.ground, floor, state.floorNodes) : state.floorNodes
+    set({ floor, floorNodes })
+    persistSession()
+  },
+  addFloorNode() {
+    if (state.floorNodes.length === 0) {
+      set({ floorNodes: freshRectangle(state.ground, state.floor), floorOutlineEdited: false, status: 'Corner handles are on the floor. Drag one to shape the tiles.' })
+      persistSession()
+      return
+    }
+    const nodes = state.floorNodes
+    const last = nodes[nodes.length - 1]
+    const first = nodes[0]
+    if (!last || !first) return
+    const cx = nodes.reduce((sum, node) => sum + node.x, 0) / nodes.length
+    const cz = nodes.reduce((sum, node) => sum + node.z, 0) / nodes.length
+    const node = {
+      id: uid(),
+      x: (last.x + first.x) / 2 * 0.82 + cx * 0.18,
+      z: (last.z + first.z) / 2 * 0.82 + cz * 0.18,
+    }
+    set({ floorNodes: [...nodes, node], floorOutlineEdited: true, status: 'Tiles follow the floor outline.' })
+    persistSession()
+  },
+  moveFloorNode(id: string, x: number, z: number) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return
+    const nextX = Math.min(60, Math.max(-30, x))
+    const nextZ = Math.min(40, Math.max(-5, z))
+    const floorNodes = state.floorNodes.map((node) => (node.id === id ? { ...node, x: nextX, z: nextZ } : node))
+    set({ floorNodes, floorOutlineEdited: true })
+    persistSession()
+  },
+  resetFloorOutline() {
+    set({ floorNodes: [], floorOutlineEdited: false, status: 'Tiles fill the rectangular floor.' })
+    persistSession()
+  },
+  setFrontZone(patch: Partial<Pick<FrontZone, 'x' | 'z' | 'width' | 'depth' | 'texture'>>) {
+    const current = frontZonePlacement(state.ground, state.floor, state.frontZone)
+    const geometry = patch.x != null || patch.z != null || patch.width != null || patch.depth != null
+    const edited = state.frontZone.edited || geometry
+    const next: FrontZone = {
+      edited,
+      x: clampNum(patch.x ?? (edited ? current.x : state.frontZone.x), -30, 50, current.x),
+      z: clampNum(patch.z ?? (edited ? current.z : state.frontZone.z), -5, 40, current.z),
+      width: clampNum(patch.width ?? (edited ? current.width : state.frontZone.width), 0.3, 40, current.width),
+      depth: clampNum(patch.depth ?? (edited ? current.depth : state.frontZone.depth), 0.05, 8, current.depth),
+      texture: patch.texture ?? state.frontZone.texture,
+      uploadUrl: state.frontZone.uploadUrl,
+    }
+    set({ frontZone: next })
+    persistSession()
+  },
+  setFrontZoneUpload(file: File) {
+    if (!file.type.startsWith('image/')) {
+      set({ status: 'The strip texture needs an image file.' })
+      return
+    }
+    if (state.frontZone.uploadUrl) URL.revokeObjectURL(state.frontZone.uploadUrl)
+    const uploadUrl = URL.createObjectURL(file)
+    set({ frontZone: { ...state.frontZone, texture: 'upload', uploadUrl }, status: 'Front strip uses the uploaded texture.' })
     persistSession()
   },
   setRoof(patch: Partial<RoofSettings>) {
@@ -616,7 +737,17 @@ export const actions = {
     const roof = { ...DEFAULT_ROOF }
     const floor = { ...DEFAULT_FLOOR }
     const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
-    set({ ground, roof, floor, items, status: 'Reference is 16.70 × 5.00 m. The new floor matches it. Ceiling is 16.70 × 5.00 m, 3.12 m at the wall, 5°.' })
+    if (state.frontZone.uploadUrl) URL.revokeObjectURL(state.frontZone.uploadUrl)
+    set({
+      ground,
+      roof,
+      floor,
+      items,
+      floorNodes: [],
+      floorOutlineEdited: false,
+      frontZone: { ...DEFAULT_FRONT_ZONE },
+      status: 'Reference is 16.70 × 5.00 m. The new floor matches it. Ceiling is 16.70 × 5.00 m, 3.12 m at the wall, 5°.',
+    })
     persistCurrent(items)
     persistSession()
   },
