@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { polygonGeometry } from '../floorShape'
 import { floorSize } from '../planes'
-import { usePlanner, type TileUpload } from '../store'
+import { actions, usePlanner, type TileUpload } from '../store'
 import { FloorOutline } from './FloorOutline'
 import { FrontStrip } from './FrontStrip'
+import { SideZone } from './SideZone'
 import type { TilePackage } from '../tilePackages'
 import { TILE_MAP_KINDS, normalIsDirectX, type TileMapKind } from '../tileMaps'
 import { builtinTileTexture } from '../textures'
@@ -195,6 +196,8 @@ export function TileFloor() {
   const heightMm = usePlanner((s) => s.tileHeightMm)
   const floorNodes = usePlanner((s) => s.floorNodes)
   const floorOutlineEdited = usePlanner((s) => s.floorOutlineEdited)
+  const floorHandles = usePlanner((s) => s.floorHandles)
+  const sideZone = usePlanner((s) => s.sideZone)
   const size = floorSize(ground, floor)
   const polygon = floorOutlineEdited && floorNodes.length >= 3
   const tiles = useMemo(() => tileLayout(size.width, size.depth, groutMm), [size.width, size.depth, groutMm])
@@ -295,6 +298,7 @@ export function TileFloor() {
   return (
     <group name="NewFloor" visible={showFloor} position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]} userData={{ width: size.width, depth: size.depth, x0: size.x0 }}>
       <group position={[0, floor.height, 0]} rotation={[floorPitch, 0, 0]}>
+        <SideZone />
         {polygon && polyGeo ? (
           <mesh name="FloorPolygon" geometry={polyGeo} material={material} receiveShadow userData={{ edited: true, nodes: floorNodes.length }} />
         ) : (
@@ -313,7 +317,26 @@ export function TileFloor() {
             </group>
           </>
         )}
-        <FloorOutline />
+        {floorHandles && (
+          <FloorOutline
+            nodes={floorNodes}
+            color="#1f6b52"
+            nodeName="FloorNode"
+            lineName="FloorOutlineLine"
+            groupName="FloorOutline"
+            onMove={(id, x, z) => actions.moveFloorNode(id, x, z)}
+          />
+        )}
+        {sideZone.handles && (
+          <FloorOutline
+            nodes={sideZone.nodes}
+            color="#2a4f86"
+            nodeName="SideNode"
+            lineName="SideOutlineLine"
+            groupName="SideOutline"
+            onMove={(id, x, z) => actions.moveSideNode(id, x, z)}
+          />
+        )}
         <FrontStrip />
       </group>
     </group>

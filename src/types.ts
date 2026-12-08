@@ -8,7 +8,9 @@ export type FurnitureType =
   | 'firepit'
   | 'cabinet'
   | 'cabinet60'
+  | 'cabinet60open'
   | 'cabinet80'
+  | 'cabinet80open'
   | 'corner'
   | 'wine'
   | 'gas'
@@ -69,7 +71,9 @@ export const TYPE_LABEL: Record<FurnitureType, string> = {
   firepit: 'Fire pit',
   cabinet: 'Cabinet 60',
   cabinet60: 'Cabinet 60',
+  cabinet60open: 'Cabinet 60 open',
   cabinet80: 'Cabinet 80',
+  cabinet80open: 'Cabinet 80 open',
   corner: 'Corner cabinet',
   wine: 'Wine fridge',
   gas: 'Gas BBQ',

@@ -2,42 +2,85 @@ import { useThree } from '@react-three/fiber'
 import { SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType } from '@sparkjsdev/spark'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { floorSize, type FloorSettings, type GroundSettings } from '../planes'
-import { usePlanner } from '../store'
+import { frontZonePlacement, sideCoverBoxes, tileCoverBoxes, type CoverBox } from '../floorShape'
+import { type FloorSettings, type GroundSettings } from '../planes'
+import { getState, usePlanner } from '../store'
 
 const DEG = Math.PI / 180
 
 /**
  * How far under the floor, along its normal, the grass mask reaches.
- * The height control only sets the reach above the tiles. The footprint is the same.
+ * The height control only sets the reach above the tiles.
  */
 const CLIP_BELOW_M = 40
 
+type ClipBox = CoverBox & { name: string; kind: string }
+
 /**
- * Spark hides splat points inside a box on the new floor: the user-set height
- * above the tiles, and the column under the floor inside the same footprint.
- * The box uses the floor's position, size, and pitch. It is not drawn in the
- * scene, so furniture, cabinets, lights, fans, and models stay unmarked.
+ * Spark hides splat points inside boxes on the tiles, the front strip, and the
+ * left zone: the user-set height above each surface, and 40 m under it.
+ * The boxes are not drawn, so furniture and models stay unmarked.
  */
-function placeClip(edit: SplatEdit, frame: THREE.Group, sdf: SplatEditSdf, ground: GroundSettings, floor: FloorSettings, showFloor: boolean) {
-  const active = showFloor && floor.clipHeight > 0.001
-  edit.visible = active
-  if (!active) return
-  const size = floorSize(ground, floor)
-  const centerLocalX = size.x0 + size.width / 2 - ground.width / 2
+function clipBoxes(ground: GroundSettings, floor: FloorSettings, showFloor: boolean): ClipBox[] {
+  if (!showFloor || floor.clipHeight <= 0.001) return []
+  const state = getState()
+  const named = (boxes: CoverBox[], name: string, kind: string) => boxes.map((box) => ({ ...box, name, kind }))
+  const tiles = named(tileCoverBoxes(ground, floor, state.floorNodes, state.floorOutlineEdited), 'FloorSplatClipBox', 'tiles')
+  const placement = frontZonePlacement(ground, floor, state.frontZone, state.floorNodes, state.floorOutlineEdited)
+  const strip: ClipBox[] = [
+    {
+      name: 'StripSplatClip',
+      kind: 'strip',
+      x: placement.x,
+      z: placement.z,
+      hx: placement.width / 2,
+      hz: placement.depth / 2,
+    },
+  ]
+  const side = named(sideCoverBoxes(ground, floor, state.sideZone.nodes, state.sideZone.edited), 'SideSplatClip', 'side')
+  return [...tiles, ...strip, ...side]
+}
+
+function placeClip(edit: SplatEdit, frame: THREE.Group, pool: SplatEditSdf[], ground: GroundSettings, floor: FloorSettings, showFloor: boolean) {
+  const boxes = clipBoxes(ground, floor, showFloor)
+  edit.visible = boxes.length > 0
   edit.position.set(ground.width / 2, 0, 0)
   edit.rotation.set(ground.pitchDeg * DEG, 0, ground.rollDeg * DEG)
   edit.scale.set(1, 1, 1)
   frame.position.set(0, floor.height, 0)
   frame.rotation.set(floor.pitchDeg * DEG, 0, 0)
   frame.scale.set(1, 1, 1)
+  while (pool.length < boxes.length) {
+    const sdf = new SplatEditSdf({
+      type: SplatEditSdfType.BOX,
+      opacity: 0,
+      color: new THREE.Color(0, 0, 0),
+    })
+    frame.add(sdf)
+    pool.push(sdf)
+  }
+  while (pool.length > boxes.length) {
+    const extra = pool.pop()
+    if (extra) frame.remove(extra)
+  }
   const above = Math.max(floor.clipHeight, 0.001)
   const below = CLIP_BELOW_M
-  sdf.position.set(centerLocalX, (above - below) / 2, size.depth / 2)
-  sdf.rotation.set(0, 0, 0)
-  sdf.scale.set(size.width / 2, (above + below) / 2, size.depth / 2)
-  sdf.userData.aboveM = floor.clipHeight
-  sdf.userData.belowM = below
+  const hy = (above + below) / 2
+  const y = (above - below) / 2
+  boxes.forEach((box, index) => {
+    const sdf = pool[index]
+    if (!sdf) return
+    sdf.name = box.name
+    sdf.position.set(box.x - ground.width / 2, y, box.z)
+    sdf.scale.set(box.hx, hy, box.hz)
+    sdf.userData.kind = box.kind
+    sdf.userData.aboveM = floor.clipHeight
+    sdf.userData.belowM = below
+    sdf.userData.patioX = box.x
+    sdf.userData.patioZ = box.z
+    sdf.userData.hx = box.hx
+    sdf.userData.hz = box.hz
+  })
   edit.updateMatrixWorld(true)
 }
 
@@ -46,9 +89,13 @@ export function SplatClip() {
   const ground = usePlanner((s) => s.ground)
   const floor = usePlanner((s) => s.floor)
   const showFloor = usePlanner((s) => s.showFloor)
+  const floorNodes = usePlanner((s) => s.floorNodes)
+  const floorOutlineEdited = usePlanner((s) => s.floorOutlineEdited)
+  const frontZone = usePlanner((s) => s.frontZone)
+  const sideZone = usePlanner((s) => s.sideZone)
   const editRef = useRef<SplatEdit | null>(null)
   const frameRef = useRef<THREE.Group | null>(null)
-  const sdfRef = useRef<SplatEditSdf | null>(null)
+  const poolRef = useRef<SplatEditSdf[]>([])
   const latest = useRef({ ground, floor, showFloor })
   latest.current = { ground, floor, showFloor }
 
@@ -59,35 +106,26 @@ export function SplatClip() {
     })
     const frame = new THREE.Group()
     frame.name = 'FloorSplatClipFrame'
-    const sdf = new SplatEditSdf({
-      type: SplatEditSdfType.BOX,
-      opacity: 0,
-      color: new THREE.Color(0, 0, 0),
-    })
-    sdf.name = 'FloorSplatClipBox'
     edit.add(frame)
-    frame.add(sdf)
     scene.add(edit)
     editRef.current = edit
     frameRef.current = frame
-    sdfRef.current = sdf
     const current = latest.current
-    placeClip(edit, frame, sdf, current.ground, current.floor, current.showFloor)
+    placeClip(edit, frame, poolRef.current, current.ground, current.floor, current.showFloor)
     return () => {
       scene.remove(edit)
       editRef.current = null
       frameRef.current = null
-      sdfRef.current = null
+      poolRef.current = []
     }
   }, [scene])
 
   useLayoutEffect(() => {
     const edit = editRef.current
     const frame = frameRef.current
-    const sdf = sdfRef.current
-    if (!edit || !frame || !sdf) return
-    placeClip(edit, frame, sdf, ground, floor, showFloor)
-  }, [ground, floor, showFloor])
+    if (!edit || !frame) return
+    placeClip(edit, frame, poolRef.current, ground, floor, showFloor)
+  }, [ground, floor, showFloor, floorNodes, floorOutlineEdited, frontZone, sideZone])
 
   return null
 }

@@ -24,21 +24,36 @@ function pointerOnPlane(clientX: number, clientY: number, camera: THREE.Camera, 
   return raycaster.ray.intersectPlane(plane, hitPoint)
 }
 
-export function FloorOutline() {
-  const nodes = usePlanner((s) => s.floorNodes)
+export function FloorOutline({
+  nodes,
+  color,
+  nodeName,
+  lineName,
+  groupName,
+  onMove,
+}: {
+  nodes: { id: string; x: number; z: number }[]
+  color: string
+  nodeName: string
+  lineName: string
+  groupName: string
+  onMove: (id: string, x: number, z: number) => void
+}) {
   const ground = usePlanner((s) => s.ground)
   const { camera, gl } = useThree()
   const dragId = useRef<string | null>(null)
   const group = useRef<THREE.Group>(null)
+  const moveRef = useRef(onMove)
+  moveRef.current = onMove
 
   const outline = useMemo(() => {
     const geometry = new THREE.BufferGeometry()
-    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: '#1f6b52', toneMapped: false }))
-    line.name = 'FloorOutlineLine'
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color, toneMapped: false }))
+    line.name = lineName
     line.raycast = () => {}
     line.renderOrder = 5
     return line
-  }, [])
+  }, [color, lineName])
 
   useLayoutEffect(() => {
     if (nodes.length === 0) return
@@ -65,7 +80,7 @@ export function FloorOutline() {
       if (!hit) return
       const { ground: g, floor } = getState()
       const patio = worldToFloor([hit.x, hit.y, hit.z], g, floor)
-      actions.moveFloorNode(id, patio.x, patio.z)
+      moveRef.current(id, patio.x, patio.z)
     }
     const up = () => {
       if (!dragId.current) return
@@ -78,7 +93,7 @@ export function FloorOutline() {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
     }
-  }, [camera, gl, outline])
+  }, [camera, gl])
 
   if (nodes.length === 0) return null
 
@@ -90,19 +105,19 @@ export function FloorOutline() {
   }
 
   return (
-    <group ref={group} name="FloorOutline">
+    <group ref={group} name={groupName}>
       <primitive object={outline} />
       {nodes.map((node) => (
         <mesh
           key={node.id}
-          name="FloorNode"
+          name={nodeName}
           position={[node.x - ground.width / 2, 0.08, node.z]}
           userData={{ nodeId: node.id, patioX: node.x, patioZ: node.z }}
           onUpdate={(mesh) => mesh.layers.enable(1)}
           onPointerDown={(event) => onPointerDown(event, node.id)}
         >
           <cylinderGeometry args={[0.32, 0.32, 0.08, 20]} />
-          <meshBasicMaterial color="#1f6b52" depthTest={false} toneMapped={false} />
+          <meshBasicMaterial color={color} depthTest={false} toneMapped={false} />
         </mesh>
       ))}
     </group>

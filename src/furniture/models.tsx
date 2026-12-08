@@ -264,6 +264,20 @@ function Fan() {
   )
 }
 
+/** Sides, back, and a floor, with the front left open for a fridge or another model. */
+function OpenFront({ width, depth }: { width: number; depth: number }) {
+  const t = 0.018
+  const y = LEG_H + CARCASS_H / 2
+  return (
+    <group name="OpenFront">
+      <Box name="CabinetSide" args={[t, CARCASS_H, depth]} position={[-(width / 2 - t / 2), y, 0]} material={cabinetMat} />
+      <Box name="CabinetSide" args={[t, CARCASS_H, depth]} position={[width / 2 - t / 2, y, 0]} material={cabinetMat} />
+      <Box name="CabinetBack" args={[width - t * 2, CARCASS_H, t]} position={[0, y, -(depth / 2 - t / 2)]} material={cabinetMat} />
+      <Box name="CabinetBottom" args={[width - t * 2, t, depth - t]} position={[0, LEG_H + t / 2, 0]} material={cabinetMat} />
+    </group>
+  )
+}
+
 function Doors({ width }: { width: number }) {
   const z = DEPTH / 2 + 0.008
   const h = 0.7
@@ -384,18 +398,19 @@ function MetodCabinet({
 }: {
   name: string
   width: number
-  variant: 'plain' | 'wine' | 'gas' | 'kamado' | 'sink' | 'corner'
+  variant: 'plain' | 'open' | 'wine' | 'gas' | 'kamado' | 'sink' | 'corner'
 }) {
   const corner = variant === 'corner'
+  const open = variant === 'open'
   const depth = corner ? width : DEPTH
   const topD = corner ? width : TOP_D
   const topShift = corner ? 0 : TOP_SHIFT
   return (
-    <group name={name} userData={{ widthM: width, depthM: depth, corner }}>
+    <group name={name} userData={{ widthM: width, depthM: depth, corner, openFront: open }}>
       <Box name="Plinth" args={[width - 0.04, LEG_H, depth - 0.06]} position={[0, LEG_H / 2, 0.01]} material={toeMat} />
-      <Box name="Carcass" args={[width, CARCASS_H, depth]} position={[0, LEG_H + CARCASS_H / 2, 0]} material={cabinetMat} />
+      {open ? <OpenFront width={width} depth={depth} /> : <Box name="Carcass" args={[width, CARCASS_H, depth]} position={[0, LEG_H + CARCASS_H / 2, 0]} material={cabinetMat} />}
       <Box name="Countertop" args={[width, TOP_T, topD]} position={[0, LEG_H + CARCASS_H + TOP_T / 2, topShift]} material={counterMat} />
-      {corner ? null : variant === 'wine' ? <WineDoor width={width} /> : <Doors width={width} />}
+      {corner || open ? null : variant === 'wine' ? <WineDoor width={width} /> : <Doors width={width} />}
       {variant === 'gas' && <GasBbq width={width} />}
       {variant === 'kamado' && <Kamado />}
       {variant === 'sink' && <SinkUnit width={width} />}
@@ -573,7 +588,9 @@ export function FurnitureModel({
   if (type === 'kitchen') return <Kitchen />
   if (type === 'planter') return <Planter />
   if (type === 'cabinet' || type === 'cabinet60') return <MetodCabinet name="Cabinet60" width={0.6} variant="plain" />
+  if (type === 'cabinet60open') return <MetodCabinet name="Cabinet60Open" width={0.6} variant="open" />
   if (type === 'cabinet80') return <MetodCabinet name="Cabinet80" width={0.8} variant="plain" />
+  if (type === 'cabinet80open') return <MetodCabinet name="Cabinet80Open" width={0.8} variant="open" />
   if (type === 'corner') return <MetodCabinet name="CornerCabinet" width={CORNER_M} variant="corner" />
   if (type === 'wine') return <MetodCabinet name="WineFridge" width={0.6} variant="wine" />
   if (type === 'gas') return <MetodCabinet name="GasBbqCabinet" width={0.8} variant="gas" />

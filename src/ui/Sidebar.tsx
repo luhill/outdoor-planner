@@ -9,7 +9,7 @@ import { TILE_IMAGE_ACCEPT, TILE_MAP_KINDS, TILE_MAP_LABEL, type TileMapKind } f
 import { BUILTIN_TILES } from '../textures'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SnapPlaneId } from '../types'
 
-const CATALOG: FurnitureType[] = ['cabinet60', 'cabinet80', 'corner', 'wine', 'gas', 'kamado', 'sink', 'fan', 'light', 'dining', 'lounge', 'side', 'planter', 'firepit']
+const CATALOG: FurnitureType[] = ['cabinet60', 'cabinet60open', 'cabinet80', 'cabinet80open', 'corner', 'wine', 'gas', 'kamado', 'sink', 'fan', 'light', 'dining', 'lounge', 'side', 'planter', 'firepit']
 const PLANES: { id: SnapPlaneId; label: string }[] = [
   { id: 'ground', label: 'Floor' },
   { id: 'wall', label: 'Wall' },
@@ -37,7 +37,9 @@ export function Sidebar() {
   const floor = usePlanner((s) => s.floor)
   const floorNodes = usePlanner((s) => s.floorNodes)
   const floorOutlineEdited = usePlanner((s) => s.floorOutlineEdited)
+  const floorHandles = usePlanner((s) => s.floorHandles)
   const frontZone = usePlanner((s) => s.frontZone)
+  const sideZone = usePlanner((s) => s.sideZone)
   const cabinetColor = usePlanner((s) => s.cabinetColor)
   const counterColor = usePlanner((s) => s.counterColor)
   const groutMm = usePlanner((s) => s.groutMm)
@@ -215,24 +217,35 @@ export function Sidebar() {
             value={floor.clipHeight}
             onChange={(clipHeight) => actions.setFloor({ clipHeight })}
           />
-          <p className="note">Hides splat points above the new floor, up to this height, and anything under the floor inside the same footprint. It does not draw on furniture, cabinets, lights, fans, or models.</p>
+          <p className="note">Hides splat points above the tiles, the front strip, and the left zone, and anything under those footprints. It does not draw on furniture, cabinets, lights, fans, or models.</p>
           <p className="note" data-testid="floor-size">
             New floor {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m, {floor.height.toFixed(2)} m above the reference back edge.
             {floorOutlineEdited ? ' Tiles follow the dragged outline.' : ' Tiles fill this rectangle until a node is dragged.'}
           </p>
           <div className="row">
-            <button type="button" data-testid="add-floor-node" onClick={() => actions.addFloorNode()}>
-              {floorNodes.length === 0 ? 'Add floor nodes' : 'Add floor node'}
-            </button>
-            {floorNodes.length > 0 && (
+            {floorHandles ? (
+              <>
+                <button type="button" data-testid="add-floor-node" onClick={() => actions.addFloorNode()}>
+                  Add floor node
+                </button>
+                <button type="button" data-testid="floor-nodes-done" onClick={() => actions.finishFloorOutline()}>
+                  Done
+                </button>
+              </>
+            ) : (
+              <button type="button" data-testid="edit-floor-nodes" onClick={() => actions.showFloorHandles()}>
+                {floorNodes.length === 0 ? 'Add floor nodes' : 'Edit floor nodes'}
+              </button>
+            )}
+            {(floorNodes.length > 0 || floorOutlineEdited) && (
               <button type="button" className="ghost" data-testid="reset-floor-outline" onClick={() => actions.resetFloorOutline()}>
                 Reset outline
               </button>
             )}
           </div>
-          <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape.</p>
+          <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape. Done hides the handles and keeps the outline.</p>
           <h3>Front strip</h3>
-          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and runs 30 cm past the tiles. Grass, pebbles, or an upload, separate from the tile package.</p>
+          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and runs 30 cm past the tiles. Depth grows away from the wall and stays off the tiles. Grass, pebbles, or an upload, separate from the tile package.</p>
           <div className="grid2">
             <NumberField label="Center along wall (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.x} onChange={(x) => actions.setFrontZone({ x })} />
             <NumberField label="Center from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.z} onChange={(z) => actions.setFrontZone({ z })} />
@@ -258,6 +271,50 @@ export function Sidebar() {
               onChange={(e) => {
                 const file = e.target.files?.[0]
                 if (file) actions.setFrontZoneUpload(file)
+                e.target.value = ''
+              }}
+            />
+          </label>
+          <h3>Left zone</h3>
+          <p className="note">Beside the tiles and in front of their left half, always under the tiles. It starts 2 m past the left edge and 1.2 m past the front. Drag its nodes to reshape it. Grass, pebbles, or an upload, same choices as the strip.</p>
+          <div className="row">
+            {sideZone.handles ? (
+              <>
+                <button type="button" data-testid="add-side-node" onClick={() => actions.addSideNode()}>
+                  Add left node
+                </button>
+                <button type="button" data-testid="side-nodes-done" onClick={() => actions.finishSideOutline()}>
+                  Done
+                </button>
+              </>
+            ) : (
+              <button type="button" data-testid="edit-side-zone" onClick={() => actions.showSideHandles()}>
+                {sideZone.nodes.length === 0 ? 'Edit left zone' : 'Edit left nodes'}
+              </button>
+            )}
+            {(sideZone.nodes.length > 0 || sideZone.edited) && (
+              <button type="button" className="ghost" data-testid="reset-side-outline" onClick={() => actions.resetSideOutline()}>
+                Reset left zone
+              </button>
+            )}
+          </div>
+          <div className="row">
+            <button type="button" data-testid="side-grass" className={sideZone.texture === 'grass' ? 'on' : ''} onClick={() => actions.setSideTexture('grass')}>
+              Grass
+            </button>
+            <button type="button" data-testid="side-pebbles" className={sideZone.texture === 'pebbles' ? 'on' : ''} onClick={() => actions.setSideTexture('pebbles')}>
+              Pebbles
+            </button>
+          </div>
+          <label className="file">
+            Upload left zone texture
+            <input
+              data-testid="side-upload"
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) actions.setSideUpload(file)
                 e.target.value = ''
               }}
             />

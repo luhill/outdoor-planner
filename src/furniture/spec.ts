@@ -12,7 +12,9 @@ export function isCabinet(type: FurnitureType | string | undefined): boolean {
   return (
     type === 'cabinet' ||
     type === 'cabinet60' ||
+    type === 'cabinet60open' ||
     type === 'cabinet80' ||
+    type === 'cabinet80open' ||
     type === 'corner' ||
     type === 'wine' ||
     type === 'gas' ||
@@ -24,7 +26,7 @@ export function isCabinet(type: FurnitureType | string | undefined): boolean {
 /** Carcass footprint. Corner units are square so an L of 60 cm runs meets cleanly. */
 export function cabinetFootprint(type: FurnitureType | string): { width: number; depth: number } | null {
   if (!isCabinet(type)) return null
-  if (type === 'cabinet80' || type === 'gas' || type === 'kamado' || type === 'sink') {
+  if (type === 'cabinet80' || type === 'cabinet80open' || type === 'gas' || type === 'kamado' || type === 'sink') {
     return { width: 0.8, depth: CABINET_DEPTH }
   }
   return { width: CORNER_M, depth: CORNER_M }

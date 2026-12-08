@@ -23,7 +23,18 @@ import { BUILTIN_PRESETS, parseLayout, serializeLayout } from './presets'
 import { fingerprintBytes, splatKind, type SplatKind } from './splats'
 import { TILE_MAP_LABEL, classifyTileMap, isTileImage, type TileMapKind } from './tileMaps'
 import type { TilePackage } from './tilePackages'
-import { DEFAULT_FRONT_ZONE, frontZonePlacement, rectangleNodes, type FloorNode, type FrontTexture, type FrontZone } from './floorShape'
+import {
+  DEFAULT_FRONT_ZONE,
+  DEFAULT_SIDE_ZONE,
+  frontZonePlacement,
+  rectangleNodes,
+  sideZoneShape,
+  tileFrontZ,
+  type FloorNode,
+  type FrontTexture,
+  type FrontZone,
+  type SideZone,
+} from './floorShape'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SavedItem, type UserPreset } from './types'
 
 const CURRENT_KEY = 'patio-planner-current'
@@ -107,7 +118,9 @@ type Session = {
   counterColor: string
   floorNodes: FloorNode[]
   floorOutlineEdited: boolean
+  floorHandles: boolean
   frontZone: FrontZone
+  sideZone: SideZone
 }
 
 type State = {
@@ -147,7 +160,9 @@ type State = {
   counterColor: string
   floorNodes: FloorNode[]
   floorOutlineEdited: boolean
+  floorHandles: boolean
   frontZone: FrontZone
+  sideZone: SideZone
 }
 
 const interaction = {
@@ -197,7 +212,9 @@ let state: State = {
   counterColor: session.counterColor,
   floorNodes: session.floorNodes,
   floorOutlineEdited: session.floorOutlineEdited,
+  floorHandles: session.floorHandles,
   frontZone: session.frontZone,
+  sideZone: session.sideZone,
 }
 
 const listeners = new Set<() => void>()
@@ -401,6 +418,36 @@ function persistedFrontZone(zone: FrontZone): FrontZone {
   }
 }
 
+function zoneTexture(value: unknown): FrontTexture {
+  return value === 'pebbles' || value === 'grass' ? value : 'grass'
+}
+
+function sanitizeSideZone(value: unknown): SideZone {
+  const base = { ...DEFAULT_SIDE_ZONE, nodes: [] }
+  if (!value || typeof value !== 'object') return base
+  const rec = value as Partial<SideZone>
+  return {
+    edited: rec.edited === true,
+    handles: rec.handles === true,
+    nodes: sanitizeFloorNodes(rec.nodes),
+    texture: zoneTexture(rec.texture),
+    uploadUrl: null,
+  }
+}
+
+function persistedSideZone(zone: SideZone): SideZone {
+  return {
+    ...zone,
+    nodes: zone.nodes,
+    texture: zone.texture === 'upload' ? 'grass' : zone.texture,
+    uploadUrl: null,
+  }
+}
+
+function freshSide(ground: GroundSettings, floor: FloorSettings, existing: FloorNode[] = []) {
+  return sideZoneShape(ground, floor).map((node, index) => ({ ...node, id: existing[index]?.id || uid() }))
+}
+
 function freshRectangle(ground: GroundSettings, floor: FloorSettings, existing: FloorNode[] = []) {
   return rectangleNodes(ground, floor, existing).map((node) => ({ ...node, id: node.id || uid() }))
 }
@@ -421,7 +468,9 @@ function persistSession() {
       counterColor: state.counterColor,
       floorNodes: state.floorNodes,
       floorOutlineEdited: state.floorOutlineEdited,
+      floorHandles: state.floorHandles,
       frontZone: persistedFrontZone(state.frontZone),
+      sideZone: persistedSideZone(state.sideZone),
     }
     localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
   } catch {
@@ -476,7 +525,9 @@ function loadSession(): Session {
     counterColor: DEFAULT_COUNTER_COLOR,
     floorNodes: [],
     floorOutlineEdited: false,
+    floorHandles: false,
     frontZone: { ...DEFAULT_FRONT_ZONE },
+    sideZone: { ...DEFAULT_SIDE_ZONE, nodes: [] },
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY)
@@ -497,7 +548,9 @@ function loadSession(): Session {
         counterColor: hexColor(data.counterColor, base.counterColor),
         floorNodes: sanitizeFloorNodes(data.floorNodes),
         floorOutlineEdited: data.floorOutlineEdited === true,
+        floorHandles: data.floorHandles === true,
         frontZone: sanitizeFrontZone(data.frontZone),
+        sideZone: sanitizeSideZone(data.sideZone),
       }
     }
   } catch {
@@ -649,7 +702,8 @@ export const actions = {
     const floor = sanitizeFloor(state.floor, ground)
     const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
     const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(ground, floor, state.floorNodes) : state.floorNodes
-    set({ ground, floor, items, floorNodes })
+    const sideZone = !state.sideZone.edited && state.sideZone.nodes.length === 6 ? { ...state.sideZone, nodes: freshSide(ground, floor, state.sideZone.nodes) } : state.sideZone
+    set({ ground, floor, items, floorNodes, sideZone })
     persistCurrent(items)
     persistSession()
   },
@@ -666,13 +720,25 @@ export const actions = {
       return
     }
     const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(state.ground, floor, state.floorNodes) : state.floorNodes
-    set({ floor, floorNodes })
+    const sideZone = !state.sideZone.edited && state.sideZone.nodes.length === 6 ? { ...state.sideZone, nodes: freshSide(state.ground, floor, state.sideZone.nodes) } : state.sideZone
+    set({ floor, floorNodes, sideZone })
+    persistSession()
+  },
+  showFloorHandles() {
+    if (state.floorNodes.length === 0) {
+      set({ floorNodes: freshRectangle(state.ground, state.floor), floorOutlineEdited: false, floorHandles: true, status: 'Corner handles are on the floor. Drag one to shape the tiles.' })
+    } else {
+      set({ floorHandles: true, status: 'Drag a handle to shape the tiles. Done hides the handles.' })
+    }
+    persistSession()
+  },
+  finishFloorOutline() {
+    set({ floorHandles: false, status: state.floorOutlineEdited ? 'Tiles keep this outline.' : 'Tiles fill the rectangular floor.' })
     persistSession()
   },
   addFloorNode() {
-    if (state.floorNodes.length === 0) {
-      set({ floorNodes: freshRectangle(state.ground, state.floor), floorOutlineEdited: false, status: 'Corner handles are on the floor. Drag one to shape the tiles.' })
-      persistSession()
+    if (!state.floorHandles || state.floorNodes.length === 0) {
+      actions.showFloorHandles()
       return
     }
     const nodes = state.floorNodes
@@ -698,19 +764,24 @@ export const actions = {
     persistSession()
   },
   resetFloorOutline() {
-    set({ floorNodes: [], floorOutlineEdited: false, status: 'Tiles fill the rectangular floor.' })
+    set({ floorNodes: [], floorOutlineEdited: false, floorHandles: false, status: 'Tiles fill the rectangular floor.' })
     persistSession()
   },
   setFrontZone(patch: Partial<Pick<FrontZone, 'x' | 'z' | 'width' | 'depth' | 'texture'>>) {
-    const current = frontZonePlacement(state.ground, state.floor, state.frontZone)
+    const current = frontZonePlacement(state.ground, state.floor, state.frontZone, state.floorNodes, state.floorOutlineEdited)
     const geometry = patch.x != null || patch.z != null || patch.width != null || patch.depth != null
     const edited = state.frontZone.edited || geometry
+    const depth = clampNum(patch.depth ?? current.depth, 0.05, 8, current.depth)
+    const limitZ = tileFrontZ(state.ground, state.floor, state.floorNodes, state.floorOutlineEdited)
+    let center = patch.z ?? current.z
+    if (patch.depth != null && patch.z == null) center = current.innerZ + depth / 2
+    const inner = Math.max(center - depth / 2, limitZ)
     const next: FrontZone = {
       edited,
       x: clampNum(patch.x ?? (edited ? current.x : state.frontZone.x), -30, 50, current.x),
-      z: clampNum(patch.z ?? (edited ? current.z : state.frontZone.z), -5, 40, current.z),
+      z: clampNum(inner + depth / 2, -5, 40, current.z),
       width: clampNum(patch.width ?? (edited ? current.width : state.frontZone.width), 0.3, 40, current.width),
-      depth: clampNum(patch.depth ?? (edited ? current.depth : state.frontZone.depth), 0.05, 8, current.depth),
+      depth,
       texture: patch.texture ?? state.frontZone.texture,
       uploadUrl: state.frontZone.uploadUrl,
     }
@@ -727,6 +798,62 @@ export const actions = {
     set({ frontZone: { ...state.frontZone, texture: 'upload', uploadUrl }, status: 'Front strip uses the uploaded texture.' })
     persistSession()
   },
+  showSideHandles() {
+    const sideZone = state.sideZone.nodes.length === 0
+      ? { ...state.sideZone, nodes: freshSide(state.ground, state.floor), edited: false, handles: true }
+      : { ...state.sideZone, handles: true }
+    set({ sideZone, status: 'Drag a handle to shape the left zone. Done hides the handles.' })
+    persistSession()
+  },
+  finishSideOutline() {
+    set({ sideZone: { ...state.sideZone, handles: false }, status: 'The left zone keeps this outline.' })
+    persistSession()
+  },
+  addSideNode() {
+    if (!state.sideZone.handles || state.sideZone.nodes.length === 0) {
+      actions.showSideHandles()
+      return
+    }
+    const nodes = state.sideZone.nodes
+    const last = nodes[nodes.length - 1]
+    const first = nodes[0]
+    if (!last || !first) return
+    const cx = nodes.reduce((sum, node) => sum + node.x, 0) / nodes.length
+    const cz = nodes.reduce((sum, node) => sum + node.z, 0) / nodes.length
+    const node = {
+      id: uid(),
+      x: ((last.x + first.x) / 2) * 0.82 + cx * 0.18,
+      z: ((last.z + first.z) / 2) * 0.82 + cz * 0.18,
+    }
+    set({ sideZone: { ...state.sideZone, nodes: [...nodes, node], edited: true }, status: 'The left zone follows its outline.' })
+    persistSession()
+  },
+  moveSideNode(id: string, x: number, z: number) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return
+    const nextX = Math.min(60, Math.max(-30, x))
+    const nextZ = Math.min(40, Math.max(-5, z))
+    const nodes = state.sideZone.nodes.map((node) => (node.id === id ? { ...node, x: nextX, z: nextZ } : node))
+    set({ sideZone: { ...state.sideZone, nodes, edited: true } })
+    persistSession()
+  },
+  resetSideOutline() {
+    set({ sideZone: { ...state.sideZone, nodes: [], edited: false, handles: false }, status: 'The left zone is back beside the tiles.' })
+    persistSession()
+  },
+  setSideTexture(texture: FrontTexture) {
+    set({ sideZone: { ...state.sideZone, texture } })
+    persistSession()
+  },
+  setSideUpload(file: File) {
+    if (!file.type.startsWith('image/')) {
+      set({ status: 'The left zone needs an image file.' })
+      return
+    }
+    if (state.sideZone.uploadUrl) URL.revokeObjectURL(state.sideZone.uploadUrl)
+    const uploadUrl = URL.createObjectURL(file)
+    set({ sideZone: { ...state.sideZone, texture: 'upload', uploadUrl }, status: 'The left zone uses the uploaded texture.' })
+    persistSession()
+  },
   setRoof(patch: Partial<RoofSettings>) {
     const roof = sanitizeRoof({ ...state.roof, ...patch })
     set({ roof })
@@ -738,6 +865,7 @@ export const actions = {
     const floor = { ...DEFAULT_FLOOR }
     const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
     if (state.frontZone.uploadUrl) URL.revokeObjectURL(state.frontZone.uploadUrl)
+    if (state.sideZone.uploadUrl) URL.revokeObjectURL(state.sideZone.uploadUrl)
     set({
       ground,
       roof,
@@ -745,7 +873,9 @@ export const actions = {
       items,
       floorNodes: [],
       floorOutlineEdited: false,
+      floorHandles: false,
       frontZone: { ...DEFAULT_FRONT_ZONE },
+      sideZone: { ...DEFAULT_SIDE_ZONE, nodes: [] },
       status: 'Reference is 16.70 × 5.00 m. The new floor matches it. Ceiling is 16.70 × 5.00 m, 3.12 m at the wall, 5°.',
     })
     persistCurrent(items)
