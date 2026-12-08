@@ -2,7 +2,7 @@ import { useThree } from '@react-three/fiber'
 import { SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType } from '@sparkjsdev/spark'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { frontZonePlacement, sideCoverBoxes, tileCoverBoxes, type CoverBox } from '../floorShape'
+import { frontZonePlacement, sideZoneBox, tileCoverBoxes, type CoverBox } from '../floorShape'
 import { type FloorSettings, type GroundSettings } from '../planes'
 import { getState, usePlanner } from '../store'
 
@@ -37,7 +37,17 @@ function clipBoxes(ground: GroundSettings, floor: FloorSettings, showFloor: bool
       hz: placement.depth / 2,
     },
   ]
-  const side = named(sideCoverBoxes(ground, floor, state.sideZone.nodes, state.sideZone.edited), 'SideSplatClip', 'side')
+  const sideBox = sideZoneBox(state.sideZone)
+  const side: ClipBox[] = [
+    {
+      name: 'SideSplatClip',
+      kind: 'side',
+      x: sideBox.x,
+      z: sideBox.z,
+      hx: sideBox.width / 2,
+      hz: sideBox.depth / 2,
+    },
+  ]
   return [...tiles, ...strip, ...side]
 }
 

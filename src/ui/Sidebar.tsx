@@ -276,33 +276,20 @@ export function Sidebar() {
             />
           </label>
           <h3>Left zone</h3>
-          <p className="note">Beside the tiles and in front of their left half, always under the tiles. It starts 2 m past the left edge and 1.2 m past the front. Drag its nodes to reshape it. Grass, pebbles, or an upload, same choices as the strip.</p>
-          <div className="row">
-            {sideZone.handles ? (
-              <>
-                <button type="button" data-testid="add-side-node" onClick={() => actions.addSideNode()}>
-                  Add left node
-                </button>
-                <button type="button" data-testid="side-nodes-done" onClick={() => actions.finishSideOutline()}>
-                  Done
-                </button>
-              </>
-            ) : (
-              <button type="button" data-testid="edit-side-zone" onClick={() => actions.showSideHandles()}>
-                {sideZone.nodes.length === 0 ? 'Edit left zone' : 'Edit left nodes'}
-              </button>
-            )}
-            {(sideZone.nodes.length > 0 || sideZone.edited) && (
-              <button type="button" className="ghost" data-testid="reset-side-outline" onClick={() => actions.resetSideOutline()}>
-                Reset left zone
-              </button>
-            )}
+          <p className="note">Its own rectangle, drawn under the tiles. Width, depth, and placement do not follow the tile area or its handles. Grass, pebbles, or an upload, same choices as the strip.</p>
+          <div className="grid2">
+            <NumberField label="Center along wall (m)" testId="side-x" digits={2} step={0.05} min={-30} max={50} value={sideZone.x} onChange={(x) => actions.setSideZone({ x })} />
+            <NumberField label="Center from wall (m)" testId="side-z" digits={2} step={0.05} min={-5} max={40} value={sideZone.z} onChange={(z) => actions.setSideZone({ z })} />
+          </div>
+          <div className="grid2">
+            <NumberField label="Zone width (m)" testId="side-width" digits={2} step={0.05} min={0.3} max={40} value={sideZone.width} onChange={(width) => actions.setSideZone({ width })} />
+            <NumberField label="Zone depth (m)" testId="side-depth" digits={2} step={0.05} min={0.3} max={40} value={sideZone.depth} onChange={(depth) => actions.setSideZone({ depth })} />
           </div>
           <div className="row">
-            <button type="button" data-testid="side-grass" className={sideZone.texture === 'grass' ? 'on' : ''} onClick={() => actions.setSideTexture('grass')}>
+            <button type="button" data-testid="side-grass" className={sideZone.texture === 'grass' ? 'on' : ''} onClick={() => actions.setSideZone({ texture: 'grass' })}>
               Grass
             </button>
-            <button type="button" data-testid="side-pebbles" className={sideZone.texture === 'pebbles' ? 'on' : ''} onClick={() => actions.setSideTexture('pebbles')}>
+            <button type="button" data-testid="side-pebbles" className={sideZone.texture === 'pebbles' ? 'on' : ''} onClick={() => actions.setSideZone({ texture: 'pebbles' })}>
               Pebbles
             </button>
           </div>

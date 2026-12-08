@@ -28,7 +28,6 @@ import {
   DEFAULT_SIDE_ZONE,
   frontZonePlacement,
   rectangleNodes,
-  sideZoneShape,
   tileFrontZ,
   type FloorNode,
   type FrontTexture,
@@ -423,13 +422,16 @@ function zoneTexture(value: unknown): FrontTexture {
 }
 
 function sanitizeSideZone(value: unknown): SideZone {
-  const base = { ...DEFAULT_SIDE_ZONE, nodes: [] }
+  const base = { ...DEFAULT_SIDE_ZONE }
   if (!value || typeof value !== 'object') return base
   const rec = value as Partial<SideZone>
+  const placed = typeof rec.x === 'number' && typeof rec.z === 'number' && typeof rec.width === 'number' && typeof rec.depth === 'number'
+  if (!placed) return { ...base, texture: zoneTexture(rec.texture) }
   return {
-    edited: rec.edited === true,
-    handles: rec.handles === true,
-    nodes: sanitizeFloorNodes(rec.nodes),
+    x: clampNum(rec.x, -30, 50, base.x),
+    z: clampNum(rec.z, -5, 40, base.z),
+    width: clampNum(rec.width, 0.3, 40, base.width),
+    depth: clampNum(rec.depth, 0.3, 40, base.depth),
     texture: zoneTexture(rec.texture),
     uploadUrl: null,
   }
@@ -438,14 +440,9 @@ function sanitizeSideZone(value: unknown): SideZone {
 function persistedSideZone(zone: SideZone): SideZone {
   return {
     ...zone,
-    nodes: zone.nodes,
     texture: zone.texture === 'upload' ? 'grass' : zone.texture,
     uploadUrl: null,
   }
-}
-
-function freshSide(ground: GroundSettings, floor: FloorSettings, existing: FloorNode[] = []) {
-  return sideZoneShape(ground, floor).map((node, index) => ({ ...node, id: existing[index]?.id || uid() }))
 }
 
 function freshRectangle(ground: GroundSettings, floor: FloorSettings, existing: FloorNode[] = []) {
@@ -527,7 +524,7 @@ function loadSession(): Session {
     floorOutlineEdited: false,
     floorHandles: false,
     frontZone: { ...DEFAULT_FRONT_ZONE },
-    sideZone: { ...DEFAULT_SIDE_ZONE, nodes: [] },
+    sideZone: { ...DEFAULT_SIDE_ZONE },
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY)
@@ -702,8 +699,7 @@ export const actions = {
     const floor = sanitizeFloor(state.floor, ground)
     const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
     const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(ground, floor, state.floorNodes) : state.floorNodes
-    const sideZone = !state.sideZone.edited && state.sideZone.nodes.length === 6 ? { ...state.sideZone, nodes: freshSide(ground, floor, state.sideZone.nodes) } : state.sideZone
-    set({ ground, floor, items, floorNodes, sideZone })
+    set({ ground, floor, items, floorNodes })
     persistCurrent(items)
     persistSession()
   },
@@ -720,8 +716,7 @@ export const actions = {
       return
     }
     const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(state.ground, floor, state.floorNodes) : state.floorNodes
-    const sideZone = !state.sideZone.edited && state.sideZone.nodes.length === 6 ? { ...state.sideZone, nodes: freshSide(state.ground, floor, state.sideZone.nodes) } : state.sideZone
-    set({ floor, floorNodes, sideZone })
+    set({ floor, floorNodes })
     persistSession()
   },
   showFloorHandles() {
@@ -798,50 +793,17 @@ export const actions = {
     set({ frontZone: { ...state.frontZone, texture: 'upload', uploadUrl }, status: 'Front strip uses the uploaded texture.' })
     persistSession()
   },
-  showSideHandles() {
-    const sideZone = state.sideZone.nodes.length === 0
-      ? { ...state.sideZone, nodes: freshSide(state.ground, state.floor), edited: false, handles: true }
-      : { ...state.sideZone, handles: true }
-    set({ sideZone, status: 'Drag a handle to shape the left zone. Done hides the handles.' })
-    persistSession()
-  },
-  finishSideOutline() {
-    set({ sideZone: { ...state.sideZone, handles: false }, status: 'The left zone keeps this outline.' })
-    persistSession()
-  },
-  addSideNode() {
-    if (!state.sideZone.handles || state.sideZone.nodes.length === 0) {
-      actions.showSideHandles()
-      return
+  setSideZone(patch: Partial<Pick<SideZone, 'x' | 'z' | 'width' | 'depth' | 'texture'>>) {
+    const current = state.sideZone
+    const next: SideZone = {
+      x: clampNum(patch.x ?? current.x, -30, 50, current.x),
+      z: clampNum(patch.z ?? current.z, -5, 40, current.z),
+      width: clampNum(patch.width ?? current.width, 0.3, 40, current.width),
+      depth: clampNum(patch.depth ?? current.depth, 0.3, 40, current.depth),
+      texture: patch.texture ?? current.texture,
+      uploadUrl: current.uploadUrl,
     }
-    const nodes = state.sideZone.nodes
-    const last = nodes[nodes.length - 1]
-    const first = nodes[0]
-    if (!last || !first) return
-    const cx = nodes.reduce((sum, node) => sum + node.x, 0) / nodes.length
-    const cz = nodes.reduce((sum, node) => sum + node.z, 0) / nodes.length
-    const node = {
-      id: uid(),
-      x: ((last.x + first.x) / 2) * 0.82 + cx * 0.18,
-      z: ((last.z + first.z) / 2) * 0.82 + cz * 0.18,
-    }
-    set({ sideZone: { ...state.sideZone, nodes: [...nodes, node], edited: true }, status: 'The left zone follows its outline.' })
-    persistSession()
-  },
-  moveSideNode(id: string, x: number, z: number) {
-    if (!Number.isFinite(x) || !Number.isFinite(z)) return
-    const nextX = Math.min(60, Math.max(-30, x))
-    const nextZ = Math.min(40, Math.max(-5, z))
-    const nodes = state.sideZone.nodes.map((node) => (node.id === id ? { ...node, x: nextX, z: nextZ } : node))
-    set({ sideZone: { ...state.sideZone, nodes, edited: true } })
-    persistSession()
-  },
-  resetSideOutline() {
-    set({ sideZone: { ...state.sideZone, nodes: [], edited: false, handles: false }, status: 'The left zone is back beside the tiles.' })
-    persistSession()
-  },
-  setSideTexture(texture: FrontTexture) {
-    set({ sideZone: { ...state.sideZone, texture } })
+    set({ sideZone: next })
     persistSession()
   },
   setSideUpload(file: File) {
@@ -875,7 +837,7 @@ export const actions = {
       floorOutlineEdited: false,
       floorHandles: false,
       frontZone: { ...DEFAULT_FRONT_ZONE },
-      sideZone: { ...DEFAULT_SIDE_ZONE, nodes: [] },
+      sideZone: { ...DEFAULT_SIDE_ZONE },
       status: 'Reference is 16.70 × 5.00 m. The new floor matches it. Ceiling is 16.70 × 5.00 m, 3.12 m at the wall, 5°.',
     })
     persistCurrent(items)

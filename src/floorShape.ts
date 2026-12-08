@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { PERGOLA_DEPTH, PERGOLA_WIDTH } from './calib'
 import { floorSize, type FloorSettings, type GroundSettings } from './planes'
 
 export type FloorNode = { id: string; x: number; z: number }
@@ -27,19 +28,48 @@ export const DEFAULT_FRONT_ZONE: FrontZone = {
 }
 
 export type SideZone = {
-  edited: boolean
-  handles: boolean
-  nodes: FloorNode[]
+  /** Center along the wall, in patio metres. Not derived from the tile outline. */
+  x: number
+  /** Center out from the wall. */
+  z: number
+  width: number
+  depth: number
   texture: FrontTexture
   uploadUrl: string | null
 }
 
+/** How far the starting rectangle sits beside the default patio, and how far it runs past that patio's front. */
+const SIDE_BAND_M = 2
+const SIDE_FORWARD_M = 1.2
+const DEFAULT_SIDE_DEPTH = PERGOLA_DEPTH + SIDE_FORWARD_M
+
+/**
+ * A fixed starting rectangle: 2 m left of the default patio, across its left half,
+ * from the wall to 1.2 m past the default front. Later tile moves do not recompute it.
+ */
 export const DEFAULT_SIDE_ZONE: SideZone = {
-  edited: false,
-  handles: false,
-  nodes: [],
+  x: (-SIDE_BAND_M + PERGOLA_WIDTH / 2) / 2,
+  z: DEFAULT_SIDE_DEPTH / 2,
+  width: SIDE_BAND_M + PERGOLA_WIDTH / 2,
+  depth: DEFAULT_SIDE_DEPTH,
   texture: 'grass',
   uploadUrl: null,
+}
+
+/** The grassy zone as the user placed it. The tile polygon is not an input. */
+export function sideZoneBox(zone: SideZone) {
+  return {
+    x: zone.x,
+    z: zone.z,
+    width: zone.width,
+    depth: zone.depth,
+    minX: zone.x - zone.width / 2,
+    maxX: zone.x + zone.width / 2,
+    minZ: zone.z - zone.depth / 2,
+    maxZ: zone.z + zone.depth / 2,
+    texture: zone.texture,
+    uploadUrl: zone.uploadUrl,
+  }
 }
 
 /** Corners of the rectangular floor, wall edge first, then the yard edge. Existing ids are kept. */
@@ -55,10 +85,6 @@ export function rectangleNodes(ground: GroundSettings, floor: FloorSettings, exi
   ]
   return spots.map((spot, i) => ({ id: existing[i]?.id ?? '', x: spot.x, z: spot.z }))
 }
-
-/** How far the left zone sits beside the tiles, and how far it runs past their front edge. */
-export const SIDE_BAND_M = 2
-export const SIDE_FORWARD_M = 1.2
 
 export type CoverBox = { x: number; z: number; hx: number; hz: number }
 
@@ -112,24 +138,6 @@ export function frontZonePlacement(
   }
 }
 
-/** Left zone: beside the tiles, then forward of their left half. */
-export function sideZoneShape(ground: GroundSettings, floor: FloorSettings): FloorNode[] {
-  const size = floorSize(ground, floor)
-  const x0 = size.x0
-  const xL = x0 - SIDE_BAND_M
-  const front = x0 + size.width * 0.5
-  const z1 = size.depth
-  const z2 = size.depth + SIDE_FORWARD_M
-  return [
-    { id: '', x: xL, z: 0 },
-    { id: '', x: x0, z: 0 },
-    { id: '', x: x0, z: z1 },
-    { id: '', x: front, z: z1 },
-    { id: '', x: front, z: z2 },
-    { id: '', x: xL, z: z2 },
-  ]
-}
-
 export function pointInPolygon(x: number, z: number, poly: { x: number; z: number }[]) {
   let inside = false
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -173,19 +181,6 @@ export function polygonCoverBoxes(poly: { x: number; z: number }[], cell = 0.6):
     }
   }
   return boxes
-}
-
-export function sideCoverBoxes(ground: GroundSettings, floor: FloorSettings, nodes: FloorNode[], edited: boolean): CoverBox[] {
-  if (edited && nodes.length >= 3) return polygonCoverBoxes(nodes)
-  const size = floorSize(ground, floor)
-  const x0 = size.x0
-  const xL = x0 - SIDE_BAND_M
-  const front = x0 + size.width * 0.5
-  const z2 = size.depth + SIDE_FORWARD_M
-  return [
-    { x: (xL + x0) / 2, z: z2 / 2, hx: SIDE_BAND_M / 2, hz: z2 / 2 },
-    { x: (x0 + front) / 2, z: (size.depth + z2) / 2, hx: (front - x0) / 2, hz: SIDE_FORWARD_M / 2 },
-  ]
 }
 
 export function tileCoverBoxes(ground: GroundSettings, floor: FloorSettings, nodes: FloorNode[], edited: boolean): CoverBox[] {
