@@ -221,7 +221,7 @@ export function floorToWorld(x: number, z: number, ground: GroundSettings, floor
  * Highest vertical point of the floor under a level footprint.
  * Y is up. The cabinet sits on this height so the uphill edge touches and the top stays level.
  */
-export function highestFloorY(
+function footprintCornerYs(
   x: number,
   z: number,
   yaw: number,
@@ -233,16 +233,38 @@ export function highestFloorY(
   const hd = footprint.depth / 2
   const c = Math.cos(yaw)
   const s = Math.sin(yaw)
-  let maxY = -Infinity
+  const ys: number[] = []
   for (const lx of [-hw, hw]) {
     for (const lz of [-hd, hd]) {
       const px = x + lx * c + lz * s
       const pz = z - lx * s + lz * c
-      const y = floorToWorld(px, pz, ground, floor)[1]
-      if (y > maxY) maxY = y
+      ys.push(floorToWorld(px, pz, ground, floor)[1])
     }
   }
-  return maxY
+  return ys
+}
+
+export function highestFloorY(
+  x: number,
+  z: number,
+  yaw: number,
+  footprint: { width: number; depth: number },
+  ground: GroundSettings,
+  floor: FloorSettings,
+) {
+  return Math.max(...footprintCornerYs(x, z, yaw, footprint, ground, floor))
+}
+
+/** Lowest vertical point of the floor under a level footprint. A model seated here stays flat and cuts the uphill floor. */
+export function lowestFloorY(
+  x: number,
+  z: number,
+  yaw: number,
+  footprint: { width: number; depth: number },
+  ground: GroundSettings,
+  floor: FloorSettings,
+) {
+  return Math.min(...footprintCornerYs(x, z, yaw, footprint, ground, floor))
 }
 
 type RunItem = {
@@ -381,7 +403,15 @@ export function projectToPlane(
   return [round3(x), round3(roofHeight(z, roof)), round3(z)]
 }
 
-type Seat = { type: FurnitureType; rotationY: number }
+type Seat = {
+  type: FurnitureType
+  rotationY: number
+  /** Floor GLB marked to stay upright on the low side of the slope. */
+  stayLevel?: boolean
+  /** Unscaled horizontal size of a floor GLB, in metres. Model scale is applied separately. */
+  footprint?: { width: number; depth: number }
+  modelScale?: number
+}
 
 /** World position used to draw a piece. Ground coordinates are patio metres; this lifts them onto the new floor. */
 export function worldPosition(
@@ -393,6 +423,14 @@ export function worldPosition(
 ): Vec3 {
   if (plane === 'ground') {
     const onFloor = floorToWorld(stored[0], stored[2], settings.ground, settings.floor)
+    if (seat?.stayLevel && seat.type === 'custom') {
+      const scale = seat.modelScale ?? 1
+      const footprint = seat.footprint
+        ? { width: Math.max(0.05, seat.footprint.width * scale), depth: Math.max(0.05, seat.footprint.depth * scale) }
+        : { width: 0.2, depth: 0.2 }
+      const y = lowestFloorY(stored[0], stored[2], seat.rotationY, footprint, settings.ground, settings.floor)
+      return [round3(onFloor[0]), round3(y), round3(onFloor[2])]
+    }
     const footprint = seat ? cabinetFootprint(seat.type) : null
     const y =
       seat && footprint
@@ -418,6 +456,9 @@ type WorldItem = {
   pinned?: Vec3
   type: FurnitureType
   rotationY: number
+  stayLevel?: boolean
+  footprint?: { width: number; depth: number }
+  modelScale?: number
 }
 
 /**

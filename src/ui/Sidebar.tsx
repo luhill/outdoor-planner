@@ -27,6 +27,8 @@ export function Sidebar() {
   const showWall = usePlanner((s) => s.showWall)
   const showRoof = usePlanner((s) => s.showRoof)
   const showFloor = usePlanner((s) => s.showFloor)
+  const showStrip = usePlanner((s) => s.showStrip)
+  const showSide = usePlanner((s) => s.showSide)
   const showSplat = usePlanner((s) => s.showSplat)
   const showGrid = usePlanner((s) => s.showGrid)
   const splatAlign = usePlanner((s) => s.splatAlign)
@@ -171,7 +173,7 @@ export function Sidebar() {
 
       <section>
         <h2>Planes</h2>
-        <p className="note">Choose where the next piece sticks. Each plane below has its own size.</p>
+        <p className="note">Choose where the next piece sticks. Each plane below has its own size. Show and hide choices are kept in this browser.</p>
         <div className="row">
           {PLANES.map((plane) => (
             <button key={plane.id} type="button" data-testid={`plane-${plane.id}`} className={activePlane === plane.id ? 'on' : ''} onClick={() => actions.setActivePlane(plane.id)}>
@@ -255,6 +257,10 @@ export function Sidebar() {
           <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape. Click a handle, then Delete node, to remove it. A shape keeps at least three nodes. Done hides the handles and keeps the outline.</p>
           <h3>Front strip</h3>
           <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and 30 cm past the tiles. The corner you set is the far right, furthest from the wall. Width grows to the left from there. Depth grows toward the wall. Grass, fake turf, river cobble, crushed granite, or an upload, separate from the tile package.</p>
+          <label className="check">
+            <input data-testid="show-strip" type="checkbox" checked={showStrip} onChange={(e) => actions.setShowStrip(e.target.checked)} />
+            Show front strip
+          </label>
           <div className="grid2">
             <NumberField label="Far right corner (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.rightX} onChange={(x) => actions.setFrontZone({ x })} />
             <NumberField label="Corner from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.outerZ} onChange={(z) => actions.setFrontZone({ z })} />
@@ -285,6 +291,10 @@ export function Sidebar() {
           </label>
           <h3>Left zone</h3>
           <p className="note">Its own shape under the tiles, separate from the tile handles. Drag its nodes to reshape it. Click a handle, then Delete node, to remove it. Done hides the handles and keeps the shape. Grass, fake turf, river cobble, crushed granite, or an upload, same choices as the strip.</p>
+          <label className="check">
+            <input data-testid="show-side" type="checkbox" checked={showSide} onChange={(e) => actions.setShowSide(e.target.checked)} />
+            Show left zone
+          </label>
           <div className="row">
             {sideZone.handles ? (
               <>
@@ -364,7 +374,7 @@ export function Sidebar() {
           Reset planes
         </button>
         <label className="check">
-          <input type="checkbox" checked={showGrid} onChange={(e) => actions.setGrid(e.target.checked)} />
+          <input data-testid="show-grid" type="checkbox" checked={showGrid} onChange={(e) => actions.setGrid(e.target.checked)} />
           1 m grid
         </label>
       </section>
@@ -544,7 +554,7 @@ export function Sidebar() {
             <option value={0.5}>0.50 m</option>
           </select>
         </label>
-        <p className="note">Drag a piece or use the gizmo. Floor pieces ride the new floor’s height and pitch. Changing the size of the floor, the reference, or the ceiling leaves them where they are. Fans and lights follow the ceiling height and slope. A fan stays plumb. A ceiling light sits flush on the slope. Cabinets stay level with each other.</p>
+        <p className="note">Click a piece to select it, then drag it or use the gizmo. A click on an unselected piece only selects it, and dragging the view over it does not move it. Floor pieces ride the new floor’s height and pitch. A floor model can stay level on the low side of the slope. Changing the size of the floor, the reference, or the ceiling leaves them where they are. Fans and lights follow the ceiling height and slope. A fan stays plumb. A ceiling light sits flush on the slope. Cabinets stay level with each other.</p>
       </section>
 
       <section>
@@ -709,6 +719,12 @@ function SelectedFields({ item, snap }: { item: FurnitureItem; snap: boolean }) 
           value={item.modelScale ?? 1}
           onChange={(modelScale) => actions.updateItem(item.id, { modelScale })}
         />
+      )}
+      {item.type === 'custom' && item.plane === 'ground' && (
+        <label className="check">
+          <input data-testid="stay-level" type="checkbox" checked={Boolean(item.stayLevel)} onChange={(e) => actions.setStayLevel(item.id, e.target.checked)} />
+          Stay level on the low side
+        </label>
       )}
       <button type="button" className="danger" onClick={() => actions.remove(item.id)}>
         Delete selected

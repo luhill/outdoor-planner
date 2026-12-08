@@ -495,9 +495,11 @@ function Placeholder({ label }: { label: string }) {
   )
 }
 
-function CustomModel({ url, plane }: { url: string; plane: SnapPlaneId }) {
+function CustomModel({ url, plane, onBounds }: { url: string; plane: SnapPlaneId; onBounds?: (width: number, depth: number) => void }) {
   const [scene, setScene] = useState<THREE.Group | null>(null)
   const [failed, setFailed] = useState(false)
+  const boundsRef = useRef(onBounds)
+  boundsRef.current = onBounds
 
   useEffect(() => {
     let alive = true
@@ -547,6 +549,8 @@ function CustomModel({ url, plane }: { url: string; plane: SnapPlaneId }) {
         root.name = 'CustomModel'
         root.userData.unitFinding = finding
         root.userData.placedMax = Math.max(placed.x, placed.y, placed.z)
+        root.userData.placedSize = { width: placed.x, depth: placed.z, height: placed.y }
+        boundsRef.current?.(placed.x, placed.z)
         actions.setStatus(finding.note)
         setScene(root)
       },
@@ -568,17 +572,19 @@ export function FurnitureModel({
   modelUrl,
   plane = 'ground',
   modelScale = 1,
+  onBounds,
 }: {
   type: FurnitureType
   modelUrl?: string
   plane?: SnapPlaneId
   modelScale?: number
+  onBounds?: (width: number, depth: number) => void
 }) {
   if (type === 'custom') {
     if (!modelUrl) return <Placeholder label="Re-upload GLB" />
     return (
       <group name="ModelScale" scale={modelScale}>
-        <CustomModel url={modelUrl} plane={plane} />
+        <CustomModel url={modelUrl} plane={plane} onBounds={onBounds} />
       </group>
     )
   }

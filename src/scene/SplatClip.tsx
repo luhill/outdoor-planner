@@ -21,28 +21,32 @@ type ClipBox = CoverBox & { name: string; kind: string }
  * left zone: the user-set height above each surface, and 40 m under it.
  * The boxes are not drawn, so furniture and models stay unmarked.
  */
-function clipBoxes(ground: GroundSettings, floor: FloorSettings, showFloor: boolean): ClipBox[] {
-  if (!showFloor || floor.clipHeight <= 0.001) return []
+function clipBoxes(ground: GroundSettings, floor: FloorSettings): ClipBox[] {
+  if (floor.clipHeight <= 0.001) return []
   const state = getState()
   const named = (boxes: CoverBox[], name: string, kind: string) => boxes.map((box) => ({ ...box, name, kind }))
-  const tiles = named(tileCoverBoxes(ground, floor, state.floorNodes, state.floorOutlineEdited), 'FloorSplatClipBox', 'tiles')
+  const tiles = state.showFloor
+    ? named(tileCoverBoxes(ground, floor, state.floorNodes, state.floorOutlineEdited), 'FloorSplatClipBox', 'tiles')
+    : []
   const placement = frontZonePlacement(ground, floor, state.frontZone, state.floorNodes, state.floorOutlineEdited)
-  const strip: ClipBox[] = [
-    {
-      name: 'StripSplatClip',
-      kind: 'strip',
-      x: placement.x,
-      z: placement.z,
-      hx: placement.width / 2,
-      hz: placement.depth / 2,
-    },
-  ]
-  const side = named(sideCoverBoxes(state.sideZone), 'SideSplatClip', 'side')
+  const strip: ClipBox[] = state.showStrip
+    ? [
+        {
+          name: 'StripSplatClip',
+          kind: 'strip',
+          x: placement.x,
+          z: placement.z,
+          hx: placement.width / 2,
+          hz: placement.depth / 2,
+        },
+      ]
+    : []
+  const side = state.showSide ? named(sideCoverBoxes(state.sideZone), 'SideSplatClip', 'side') : []
   return [...tiles, ...strip, ...side]
 }
 
-function placeClip(edit: SplatEdit, frame: THREE.Group, pool: SplatEditSdf[], ground: GroundSettings, floor: FloorSettings, showFloor: boolean) {
-  const boxes = clipBoxes(ground, floor, showFloor)
+function placeClip(edit: SplatEdit, frame: THREE.Group, pool: SplatEditSdf[], ground: GroundSettings, floor: FloorSettings) {
+  const boxes = clipBoxes(ground, floor)
   edit.visible = boxes.length > 0
   edit.position.set(ground.width / 2, 0, 0)
   edit.rotation.set(ground.pitchDeg * DEG, 0, ground.rollDeg * DEG)
@@ -89,6 +93,8 @@ export function SplatClip() {
   const ground = usePlanner((s) => s.ground)
   const floor = usePlanner((s) => s.floor)
   const showFloor = usePlanner((s) => s.showFloor)
+  const showStrip = usePlanner((s) => s.showStrip)
+  const showSide = usePlanner((s) => s.showSide)
   const floorNodes = usePlanner((s) => s.floorNodes)
   const floorOutlineEdited = usePlanner((s) => s.floorOutlineEdited)
   const frontZone = usePlanner((s) => s.frontZone)
@@ -96,8 +102,8 @@ export function SplatClip() {
   const editRef = useRef<SplatEdit | null>(null)
   const frameRef = useRef<THREE.Group | null>(null)
   const poolRef = useRef<SplatEditSdf[]>([])
-  const latest = useRef({ ground, floor, showFloor })
-  latest.current = { ground, floor, showFloor }
+  const latest = useRef({ ground, floor })
+  latest.current = { ground, floor }
 
   useEffect(() => {
     const edit = new SplatEdit({
@@ -111,7 +117,7 @@ export function SplatClip() {
     editRef.current = edit
     frameRef.current = frame
     const current = latest.current
-    placeClip(edit, frame, poolRef.current, current.ground, current.floor, current.showFloor)
+    placeClip(edit, frame, poolRef.current, current.ground, current.floor)
     return () => {
       scene.remove(edit)
       editRef.current = null
@@ -124,8 +130,8 @@ export function SplatClip() {
     const edit = editRef.current
     const frame = frameRef.current
     if (!edit || !frame) return
-    placeClip(edit, frame, poolRef.current, ground, floor, showFloor)
-  }, [ground, floor, showFloor, floorNodes, floorOutlineEdited, frontZone, sideZone])
+    placeClip(edit, frame, poolRef.current, ground, floor)
+  }, [ground, floor, showFloor, showStrip, showSide, floorNodes, floorOutlineEdited, frontZone, sideZone])
 
   return null
 }

@@ -7,7 +7,7 @@ import { useZoneMaterial, ZoneMaterial } from './zoneTexture'
 export function SideZone() {
   const ground = usePlanner((s) => s.ground)
   const side = usePlanner((s) => s.sideZone)
-  const showFloor = usePlanner((s) => s.showFloor)
+  const showSide = usePlanner((s) => s.showSide)
   const points = useMemo(() => sideZonePoints(side), [side])
   const edited = side.edited && side.nodes.length >= 3
   const box = sideZoneBox(side)
@@ -38,7 +38,7 @@ export function SideZone() {
   }, [box.width, box.depth])
   useEffect(() => () => geometry?.dispose(), [geometry])
   useEffect(() => () => plane.dispose(), [plane])
-  if (!showFloor) return null
+  if (!showSide) return null
 
   const userData = {
     x: box.x,

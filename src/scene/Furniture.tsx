@@ -57,13 +57,17 @@ function ItemShell({ item }: { item: FurnitureItem }) {
     if (interactionState.gizmo && getState().selectedId === item.id) return
     const world = pieceWorld(item, items, { ground, roof, floor })
     group.position.set(world[0], world[1], world[2])
-    group.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type))
+    group.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type, item.stayLevel))
+    group.userData.stayLevel = Boolean(item.stayLevel)
   }, [item, items, ground, roof, floor])
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (getState().view !== 'orbit') return
+    if (getState().selectedId !== item.id) {
+      actions.select(item.id)
+      return
+    }
     e.stopPropagation()
-    actions.select(item.id)
     const point = e.ray.intersectPlane(dragPlane(item), hitPoint)
     if (!point) return
     const { ground, roof, floor, items: placed } = getState()
@@ -80,7 +84,17 @@ function ItemShell({ item }: { item: FurnitureItem }) {
 
   return (
     <group ref={ref} name={item.name} onPointerDown={onPointerDown}>
-      <FurnitureModel type={item.type} modelUrl={item.modelUrl} plane={item.plane} modelScale={item.modelScale ?? 1} />
+      <FurnitureModel
+        type={item.type}
+        modelUrl={item.modelUrl}
+        plane={item.plane}
+        modelScale={item.modelScale ?? 1}
+        onBounds={
+          item.type === 'custom'
+            ? (width, depth) => actions.setFootprint(item.id, width, depth)
+            : undefined
+        }
+      />
       {selected && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
           <ringGeometry args={[0.42, 0.5, 40]} />
@@ -136,19 +150,19 @@ function AttachedGizmo({ item }: { item: FurnitureItem }) {
     const preview = items.map((entry) => (entry.id === item.id ? { ...entry, position: stored } : entry))
     const world = worldPosition(item.plane, stored, settings, item, cabinetRunHeight(preview, ground, floor))
     target.position.set(world[0], world[1], world[2])
-    target.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type))
+    target.quaternion.copy(itemQuaternion(item.plane, item.rotationY, ground, roof, floor, item.type, item.stayLevel))
   }
 
   const previewTurn = () => {
     const { ground, roof, floor } = getState()
-    const yaw = snapAngle(yawFromQuaternion(target.quaternion, item.plane, ground, roof, floor, item.type))
-    target.quaternion.copy(itemQuaternion(item.plane, yaw, ground, roof, floor, item.type))
+    const yaw = snapAngle(yawFromQuaternion(target.quaternion, item.plane, ground, roof, floor, item.type, item.stayLevel))
+    target.quaternion.copy(itemQuaternion(item.plane, yaw, ground, roof, floor, item.type, item.stayLevel))
   }
 
   const commit = (part: 'move' | 'turn') => {
     const { ground, roof, floor, snap: snapOn, snapSize: step } = getState()
     const settings = { ground, roof, floor }
-    const yaw = snapAngle(yawFromQuaternion(target.quaternion, item.plane, ground, roof, floor, item.type))
+    const yaw = snapAngle(yawFromQuaternion(target.quaternion, item.plane, ground, roof, floor, item.type, item.stayLevel))
     interactionState.gizmo = false
     actions.setDragging(false)
     if (part === 'turn') {

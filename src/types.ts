@@ -32,6 +32,10 @@ export type FurnitureItem = {
   modelName?: string
   /** Size of an uploaded model after it has been converted to metres. 1 keeps that size. */
   modelScale?: number
+  /** Floor GLB that stays upright and sits on the lowest floor point under its footprint. */
+  stayLevel?: boolean
+  /** Unscaled width and depth of a floor GLB, in metres. */
+  footprint?: { width: number; depth: number }
   /** World point kept when the floor moves. Cleared the next time the piece is moved. */
   pinned?: [number, number, number]
 }
@@ -48,6 +52,10 @@ export type SavedItem = {
   modelUrl?: string
   /** Uploaded-model scale after the metre conversion. */
   scale?: number
+  /** Floor GLB seated on the low side of the slope. Absent means it follows the floor. */
+  level?: boolean
+  /** Unscaled width and depth of a floor GLB, in metres. */
+  footprint?: { width: number; depth: number }
 }
 
 export type LayoutFile = {

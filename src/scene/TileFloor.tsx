@@ -298,11 +298,12 @@ export function TileFloor() {
   const centerLocalX = size.x0 + size.width / 2 - ground.width / 2
 
   return (
-    <group name="NewFloor" visible={showFloor} position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]} userData={{ width: size.width, depth: size.depth, x0: size.x0 }}>
+    <group name="NewFloor" position={[ground.width / 2, 0, 0]} rotation={[refPitch, 0, refRoll]} userData={{ width: size.width, depth: size.depth, x0: size.x0 }}>
       <group position={[0, floor.height, 0]} rotation={[floorPitch, 0, 0]}>
         <Suspense fallback={null}>
           <SideZone />
         </Suspense>
+        <group name="NewFloorSlab" visible={showFloor}>
         {polygon && polyGeo ? (
           <mesh name="FloorPolygon" geometry={polyGeo} material={material} receiveShadow userData={{ edited: true, nodes: floorNodes.length }} />
         ) : (
@@ -333,6 +334,7 @@ export function TileFloor() {
             onMove={(id, x, z) => actions.moveFloorNode(id, x, z)}
           />
         )}
+        </group>
         {sideZone.handles && (
           <FloorOutline
             nodes={sideZone.nodes}

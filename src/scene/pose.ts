@@ -29,9 +29,9 @@ export function hangsPlumb(type: FurnitureType | undefined, plane: SnapPlaneId) 
   return type === 'fan' && plane === 'roof'
 }
 
-/** Cabinets stay upright. The floor pitch lifts them; it does not tilt them. */
-export function sitsLevel(type: FurnitureType | undefined, plane: SnapPlaneId) {
-  return plane === 'ground' && isCabinet(type)
+/** Cabinets stay upright. A floor model marked stay-level does too. The floor pitch lifts them; it does not tilt them. */
+export function sitsLevel(type: FurnitureType | undefined, plane: SnapPlaneId, stayLevel?: boolean) {
+  return plane === 'ground' && (Boolean(stayLevel) || isCabinet(type))
 }
 
 export function itemQuaternion(
@@ -41,9 +41,10 @@ export function itemQuaternion(
   roof: RoofSettings,
   floor: FloorSettings,
   type?: FurnitureType,
+  stayLevel?: boolean,
 ) {
   const yaw = new THREE.Quaternion().setFromAxisAngle(UP, rotationY)
-  if (hangsPlumb(type, plane) || sitsLevel(type, plane)) return yaw
+  if (hangsPlumb(type, plane) || sitsLevel(type, plane, stayLevel)) return yaw
   return planeBasis(plane, ground, roof, floor).multiply(yaw)
 }
 
@@ -54,8 +55,9 @@ export function yawFromQuaternion(
   roof: RoofSettings,
   floor: FloorSettings,
   type?: FurnitureType,
+  stayLevel?: boolean,
 ) {
-  if (hangsPlumb(type, plane) || sitsLevel(type, plane)) return new THREE.Euler().setFromQuaternion(q, 'YXZ').y
+  if (hangsPlumb(type, plane) || sitsLevel(type, plane, stayLevel)) return new THREE.Euler().setFromQuaternion(q, 'YXZ').y
   const local = planeBasis(plane, ground, roof, floor).clone().invert().multiply(q)
   return new THREE.Euler().setFromQuaternion(local, 'YXZ').y
 }

@@ -110,6 +110,12 @@ type Session = {
   floor: FloorSettings
   showFloor: boolean
   showSplat: boolean
+  showGround: boolean
+  showWall: boolean
+  showRoof: boolean
+  showStrip: boolean
+  showSide: boolean
+  showGrid: boolean
   groutMm: number
   groutColor: string
   tileId: string
@@ -133,6 +139,8 @@ type State = {
   showRoof: boolean
   showFloor: boolean
   showSplat: boolean
+  showStrip: boolean
+  showSide: boolean
   activePlane: SnapPlaneId
   showGrid: boolean
   hour: number
@@ -183,13 +191,15 @@ let state: State = {
   selectedId: null,
   snap: true,
   snapSize: 0.25,
-  showGround: true,
-  showWall: true,
-  showRoof: true,
+  showGround: session.showGround,
+  showWall: session.showWall,
+  showRoof: session.showRoof,
   showFloor: session.showFloor,
   showSplat: session.showSplat,
+  showStrip: session.showStrip,
+  showSide: session.showSide,
   activePlane: 'ground',
-  showGrid: false,
+  showGrid: session.showGrid,
   hour: 13,
   view: 'orbit',
   dragging: false,
@@ -278,6 +288,10 @@ export function toSaved(items: FurnitureItem[]): SavedItem[] {
       modelName: item.modelName,
       ...(modelUrl ? { modelUrl } : {}),
       ...(item.type === 'custom' ? { scale: round(item.modelScale ?? 1) } : {}),
+      ...(item.type === 'custom' && item.stayLevel ? { level: true } : {}),
+      ...(item.type === 'custom' && item.footprint
+        ? { footprint: { width: round(item.footprint.width), depth: round(item.footprint.depth) } }
+        : {}),
     }
   })
 }
@@ -325,7 +339,17 @@ function hydrate(saved: SavedItem, planes: PlaneSettings): FurnitureItem {
     modelName: saved.modelName,
     modelUrl: libraryModelUrlOrNull(saved.modelUrl),
     ...(saved.type === 'custom' ? { modelScale: clampNum(saved.scale, 0.05, 50, 1) } : {}),
+    ...(saved.type === 'custom' && saved.level ? { stayLevel: true } : {}),
+    ...(saved.type === 'custom' && saved.footprint ? { footprint: savedFootprint(saved.footprint) } : {}),
   }
+}
+
+function savedFootprint(value: { width: number; depth: number } | undefined) {
+  if (!value) return undefined
+  const width = clampNum(value.width, 0.01, 40, 0)
+  const depth = clampNum(value.depth, 0.01, 40, 0)
+  if (width < 0.01 || depth < 0.01) return undefined
+  return { width, depth }
 }
 
 function clearPin(item: FurnitureItem): FurnitureItem {
@@ -505,6 +529,12 @@ function persistSession() {
       floor: state.floor,
       showFloor: state.showFloor,
       showSplat: state.showSplat,
+      showGround: state.showGround,
+      showWall: state.showWall,
+      showRoof: state.showRoof,
+      showStrip: state.showStrip,
+      showSide: state.showSide,
+      showGrid: state.showGrid,
       groutMm: state.groutMm,
       groutColor: state.groutColor,
       tileId: storedTileId(state.tileId),
@@ -563,6 +593,12 @@ function loadSession(): Session {
     floor: { ...DEFAULT_FLOOR },
     showFloor: true,
     showSplat: true,
+    showGround: true,
+    showWall: true,
+    showRoof: true,
+    showStrip: true,
+    showSide: true,
+    showGrid: false,
     groutMm: DEFAULT_GROUT_MM,
     groutColor: DEFAULT_GROUT_COLOR,
     tileId: DEFAULT_TILE_ID,
@@ -587,6 +623,12 @@ function loadSession(): Session {
         floor: sanitizeFloor(data.floor, ground),
         showFloor: data.showFloor !== false,
         showSplat: data.showSplat !== false,
+        showGround: data.showGround !== false,
+        showWall: data.showWall !== false,
+        showRoof: data.showRoof !== false,
+        showStrip: data.showStrip !== false,
+        showSide: data.showSide !== false,
+        showGrid: data.showGrid === true,
         groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
         groutColor: hexColor(data.groutColor, base.groutColor),
         tileId: storedTileId(typeof data.tileId === 'string' ? data.tileId : ''),
@@ -723,6 +765,7 @@ export const actions = {
     if (plane === 'ground') set({ showGround: visible })
     else if (plane === 'wall') set({ showWall: visible })
     else set({ showRoof: visible })
+    persistSession()
   },
   setShowFloor(showFloor: boolean) {
     set({ showFloor })
@@ -732,8 +775,17 @@ export const actions = {
     set({ showSplat })
     persistSession()
   },
+  setShowStrip(showStrip: boolean) {
+    set({ showStrip })
+    persistSession()
+  },
+  setShowSide(showSide: boolean) {
+    set({ showSide })
+    persistSession()
+  },
   setGrid(showGrid: boolean) {
     set({ showGrid })
+    persistSession()
   },
   setHour(hour: number) {
     set({ hour })
@@ -1050,6 +1102,38 @@ export const actions = {
       return { ...item, ...nextPatch }
     })
     set({ items, activePlane })
+    persistCurrent(items)
+  },
+  setStayLevel(id: string, stayLevel: boolean) {
+    const found = state.items.find((item) => item.id === id)
+    if (!found || found.type !== 'custom' || found.plane !== 'ground') return
+    if (Boolean(found.stayLevel) === stayLevel) return
+    const items = state.items.map((item) => {
+      if (item.id !== id) return item
+      if (!stayLevel) {
+        const next = { ...item }
+        delete next.stayLevel
+        return next
+      }
+      return { ...item, stayLevel: true }
+    })
+    set({ items, status: stayLevel ? `${found.name} stays level on the low side` : `${found.name} follows the floor` })
+    persistCurrent(items)
+  },
+  setFootprint(id: string, width: number, depth: number) {
+    const found = state.items.find((item) => item.id === id)
+    if (!found || found.type !== 'custom') return
+    const footprint = { width: round(width), depth: round(depth) }
+    if (footprint.width < 0.01 || footprint.depth < 0.01) return
+    if (
+      found.footprint &&
+      Math.abs(found.footprint.width - footprint.width) < 1e-4 &&
+      Math.abs(found.footprint.depth - footprint.depth) < 1e-4
+    ) {
+      return
+    }
+    const items = state.items.map((item) => (item.id === id ? { ...item, footprint } : item))
+    set({ items })
     persistCurrent(items)
   },
   remove(id: string) {

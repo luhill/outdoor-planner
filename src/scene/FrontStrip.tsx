@@ -10,7 +10,7 @@ export function FrontStrip() {
   const zone = usePlanner((s) => s.frontZone)
   const nodes = usePlanner((s) => s.floorNodes)
   const outlineEdited = usePlanner((s) => s.floorOutlineEdited)
-  const showFloor = usePlanner((s) => s.showFloor)
+  const showStrip = usePlanner((s) => s.showStrip)
   const placement = frontZonePlacement(ground, floor, zone, nodes, outlineEdited)
   const maps = useZoneMaterial(placement.texture, placement.uploadUrl, placement.width, placement.depth, 'plane')
   const geometry = useMemo(() => {
@@ -19,7 +19,7 @@ export function FrontStrip() {
     return geo
   }, [placement.width, placement.depth])
   useEffect(() => () => geometry.dispose(), [geometry])
-  if (!showFloor) return null
+  if (!showStrip) return null
   const localX = placement.x - ground.width / 2
   return (
     <mesh
