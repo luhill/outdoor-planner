@@ -34,6 +34,10 @@ export type SideZone = {
   z: number
   width: number
   depth: number
+  /** True once a handle has been dragged. The outline is then this zone's nodes, not the tile polygon. */
+  edited: boolean
+  handles: boolean
+  nodes: FloorNode[]
   texture: FrontTexture
   uploadUrl: string | null
 }
@@ -52,11 +56,14 @@ export const DEFAULT_SIDE_ZONE: SideZone = {
   z: DEFAULT_SIDE_DEPTH / 2,
   width: SIDE_BAND_M + PERGOLA_WIDTH / 2,
   depth: DEFAULT_SIDE_DEPTH,
+  edited: false,
+  handles: false,
+  nodes: [],
   texture: 'grass',
   uploadUrl: null,
 }
 
-/** The grassy zone as the user placed it. The tile polygon is not an input. */
+/** The grassy zone's rectangle. The tile polygon is not an input. */
 export function sideZoneBox(zone: SideZone) {
   return {
     x: zone.x,
@@ -70,6 +77,30 @@ export function sideZoneBox(zone: SideZone) {
     texture: zone.texture,
     uploadUrl: zone.uploadUrl,
   }
+}
+
+/** Four corners of the zone rectangle. Existing ids are kept. Not the tile corners. */
+export function sideZoneCorners(zone: SideZone, existing: { id: string }[] = []): FloorNode[] {
+  const box = sideZoneBox(zone)
+  const spots = [
+    { x: box.minX, z: box.minZ },
+    { x: box.maxX, z: box.minZ },
+    { x: box.maxX, z: box.maxZ },
+    { x: box.minX, z: box.maxZ },
+  ]
+  return spots.map((spot, index) => ({ id: existing[index]?.id ?? '', x: spot.x, z: spot.z }))
+}
+
+/** Drawn outline: the dragged nodes, or the rectangle when those nodes have not been edited. */
+export function sideZonePoints(zone: SideZone): { x: number; z: number }[] {
+  if (zone.edited && zone.nodes.length >= 3) return zone.nodes
+  return sideZoneCorners(zone)
+}
+
+export function sideCoverBoxes(zone: SideZone): CoverBox[] {
+  if (zone.edited && zone.nodes.length >= 3) return polygonCoverBoxes(zone.nodes)
+  const box = sideZoneBox(zone)
+  return [{ x: box.x, z: box.z, hx: box.width / 2, hz: box.depth / 2 }]
 }
 
 /** Corners of the rectangular floor, wall edge first, then the yard edge. Existing ids are kept. */
@@ -98,7 +129,8 @@ export function tileFrontZ(ground: GroundSettings, floor: FloorSettings, nodes: 
 /**
  * The strip along the yard edge, opposite the wall. Half the floor width,
  * and 30 cm past the tile edge, until the user moves or resizes it.
- * Depth grows away from the wall: the edge against the tiles stays put.
+ * Depth grows away from the wall. The stored center is used as-is, so a
+ * smaller center-from-wall moves the strip toward the house.
  */
 export function frontZonePlacement(
   ground: GroundSettings,
@@ -125,10 +157,10 @@ export function frontZonePlacement(
     }
   }
   const depth = zone.depth
-  const innerZ = Math.max(zone.z - depth / 2, limitZ)
+  const innerZ = zone.z - depth / 2
   return {
     x: zone.x,
-    z: innerZ + depth / 2,
+    z: zone.z,
     width: zone.width,
     depth,
     innerZ,

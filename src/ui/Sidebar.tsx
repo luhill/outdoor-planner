@@ -245,7 +245,7 @@ export function Sidebar() {
           </div>
           <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape. Done hides the handles and keeps the outline.</p>
           <h3>Front strip</h3>
-          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and runs 30 cm past the tiles. Depth grows away from the wall and stays off the tiles. Grass, pebbles, or an upload, separate from the tile package.</p>
+          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and runs 30 cm past the tiles. Depth grows away from the wall. Center from wall moves the strip, including back toward the house. Grass, pebbles, or an upload, separate from the tile package.</p>
           <div className="grid2">
             <NumberField label="Center along wall (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.x} onChange={(x) => actions.setFrontZone({ x })} />
             <NumberField label="Center from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.z} onChange={(z) => actions.setFrontZone({ z })} />
@@ -276,7 +276,28 @@ export function Sidebar() {
             />
           </label>
           <h3>Left zone</h3>
-          <p className="note">Its own rectangle, drawn under the tiles. Width, depth, and placement do not follow the tile area or its handles. Grass, pebbles, or an upload, same choices as the strip.</p>
+          <p className="note">Its own rectangle under the tiles, with width, depth, and placement. Those do not follow the tile area or its handles. Edit its nodes to drag the outline. Done hides the handles and keeps the shape. Grass, pebbles, or an upload, same choices as the strip.</p>
+          <div className="row">
+            {sideZone.handles ? (
+              <>
+                <button type="button" data-testid="add-side-node" onClick={() => actions.addSideNode()}>
+                  Add left node
+                </button>
+                <button type="button" data-testid="side-nodes-done" onClick={() => actions.finishSideOutline()}>
+                  Done
+                </button>
+              </>
+            ) : (
+              <button type="button" data-testid="edit-side-zone" onClick={() => actions.showSideHandles()}>
+                {sideZone.nodes.length === 0 ? 'Edit left zone' : 'Edit left nodes'}
+              </button>
+            )}
+            {(sideZone.nodes.length > 0 || sideZone.edited) && (
+              <button type="button" className="ghost" data-testid="reset-side-outline" onClick={() => actions.resetSideOutline()}>
+                Reset left zone
+              </button>
+            )}
+          </div>
           <div className="grid2">
             <NumberField label="Center along wall (m)" testId="side-x" digits={2} step={0.05} min={-30} max={50} value={sideZone.x} onChange={(x) => actions.setSideZone({ x })} />
             <NumberField label="Center from wall (m)" testId="side-z" digits={2} step={0.05} min={-5} max={40} value={sideZone.z} onChange={(z) => actions.setSideZone({ z })} />
