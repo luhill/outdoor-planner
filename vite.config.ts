@@ -87,8 +87,44 @@ function tileIndex(): Plugin {
   }
 }
 
+/** Lists .glb files in public/models, including names with spaces. */
+function modelIndex(): Plugin {
+  const dir = path.resolve('public/models')
+  const payload = () => {
+    let files: string[] = []
+    if (fs.existsSync(dir)) {
+      files = fs
+        .readdirSync(dir)
+        .filter((name) => name.toLowerCase().endsWith('.glb') && !name.startsWith('.'))
+        .sort((a, b) => a.localeCompare(b))
+    }
+    return JSON.stringify({ files })
+  }
+  const attach = (middlewares: { use: (fn: (req: { url?: string }, res: { setHeader: (k: string, v: string) => void; end: (body: string) => void }, next: () => void) => void) => void }) => {
+    middlewares.use((req, res, next) => {
+      const url = req.url?.split('?')[0]
+      if (url !== '/models/index.json') return next()
+      res.setHeader('Content-Type', 'application/json')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(payload())
+    })
+  }
+  return {
+    name: 'model-index',
+    configureServer(server) {
+      attach(server.middlewares)
+    },
+    configurePreviewServer(server) {
+      attach(server.middlewares)
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'models/index.json', source: payload() })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), splatIndex(), tileIndex()],
+  plugins: [react(), splatIndex(), tileIndex(), modelIndex()],
   server: { host: '0.0.0.0', port: 5173 },
   preview: { host: '0.0.0.0', port: 4173 },
   assetsInclude: ['**/*.glb'],

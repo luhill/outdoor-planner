@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { libraryModelUrl } from '../libraryModels'
 import { formatHour, sunAngles } from '../calib'
 import { floorSize, pieceWorld, roofHeight } from '../planes'
 import { BUILTIN_PRESETS } from '../presets'
@@ -48,6 +49,25 @@ export function Sidebar() {
   const status = usePlanner((s) => s.status)
   const [presetName, setPresetName] = useState('My layout')
   const glbInput = useRef<HTMLInputElement>(null)
+  const [libraryModels, setLibraryModels] = useState<string[]>([])
+  useEffect(() => {
+    let cancelled = false
+    fetch('/models/index.json')
+      .then((res) => (res.ok ? res.json() : { files: [] }))
+      .then((data: { files?: unknown }) => {
+        if (cancelled) return
+        const files = Array.isArray(data.files)
+          ? data.files.filter((name): name is string => typeof name === 'string' && name.toLowerCase().endsWith('.glb') && !name.includes('/') && !name.includes('..'))
+          : []
+        setLibraryModels(files)
+      })
+      .catch(() => {
+        if (!cancelled) setLibraryModels([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const jsonInput = useRef<HTMLInputElement>(null)
   const splatInput = useRef<HTMLInputElement>(null)
   const tileInput = useRef<HTMLInputElement>(null)
@@ -363,6 +383,19 @@ export function Sidebar() {
           {CATALOG.map((type) => (
             <button key={type} type="button" data-testid={`spawn-${type}`} onClick={() => actions.spawn(type)}>
               {TYPE_LABEL[type]}
+            </button>
+          ))}
+        </div>
+        <div className="catalog" data-testid="library-models">
+          {libraryModels.map((file) => (
+            <button
+              key={file}
+              type="button"
+              data-testid="library-model"
+              data-model={file}
+              onClick={() => actions.spawn('custom', { modelUrl: libraryModelUrl(file), modelName: file })}
+            >
+              {file.replace(/\.glb$/i, '')}
             </button>
           ))}
         </div>

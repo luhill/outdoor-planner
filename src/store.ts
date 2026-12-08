@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { libraryModelUrlOrNull } from './libraryModels'
 import {
   DEFAULT_FLOOR,
   DEFAULT_GROUND,
@@ -232,16 +233,20 @@ function hexColor(value: unknown, fallback: string) {
 }
 
 export function toSaved(items: FurnitureItem[]): SavedItem[] {
-  return items.map((item) => ({
-    type: item.type,
-    x: round(item.position[0]),
-    y: round(item.position[1]),
-    z: round(item.position[2]),
-    rotationDeg: round((item.rotationY * 180) / Math.PI),
-    plane: item.plane,
-    modelName: item.modelName,
-    ...(item.type === 'custom' ? { scale: round(item.modelScale ?? 1) } : {}),
-  }))
+  return items.map((item) => {
+    const modelUrl = libraryModelUrlOrNull(item.modelUrl)
+    return {
+      type: item.type,
+      x: round(item.position[0]),
+      y: round(item.position[1]),
+      z: round(item.position[2]),
+      rotationDeg: round((item.rotationY * 180) / Math.PI),
+      plane: item.plane,
+      modelName: item.modelName,
+      ...(modelUrl ? { modelUrl } : {}),
+      ...(item.type === 'custom' ? { scale: round(item.modelScale ?? 1) } : {}),
+    }
+  })
 }
 
 function round(n: number) {
@@ -285,6 +290,7 @@ function hydrate(saved: SavedItem, planes: PlaneSettings): FurnitureItem {
     position,
     rotationY,
     modelName: saved.modelName,
+    modelUrl: libraryModelUrlOrNull(saved.modelUrl),
     ...(saved.type === 'custom' ? { modelScale: clampNum(saved.scale, 0.05, 50, 1) } : {}),
   }
 }

@@ -42,6 +42,8 @@ export type SavedItem = {
   rotationDeg: number
   plane?: SnapPlaneId
   modelName?: string
+  /** Public path for a model from public/models. Uploaded files are not stored. */
+  modelUrl?: string
   /** Uploaded-model scale after the metre conversion. */
   scale?: number
 }
