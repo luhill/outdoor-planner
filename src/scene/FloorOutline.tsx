@@ -31,6 +31,8 @@ export function FloorOutline({
   lineName,
   groupName,
   onMove,
+  selectedId,
+  onSelect,
 }: {
   nodes: { id: string; x: number; z: number }[]
   color: string
@@ -38,6 +40,8 @@ export function FloorOutline({
   lineName: string
   groupName: string
   onMove: (id: string, x: number, z: number) => void
+  selectedId?: string | null
+  onSelect?: (id: string) => void
 }) {
   const ground = usePlanner((s) => s.ground)
   const { camera, gl } = useThree()
@@ -101,6 +105,7 @@ export function FloorOutline({
     event.stopPropagation()
     event.nativeEvent.stopPropagation()
     dragId.current = id
+    onSelect?.(id)
     actions.setDragging(true)
   }
 
@@ -112,12 +117,12 @@ export function FloorOutline({
           key={node.id}
           name={nodeName}
           position={[node.x - ground.width / 2, 0.08, node.z]}
-          userData={{ nodeId: node.id, patioX: node.x, patioZ: node.z }}
+          userData={{ nodeId: node.id, patioX: node.x, patioZ: node.z, selected: node.id === selectedId }}
           onUpdate={(mesh) => mesh.layers.enable(1)}
           onPointerDown={(event) => onPointerDown(event, node.id)}
         >
-          <cylinderGeometry args={[0.32, 0.32, 0.08, 20]} />
-          <meshBasicMaterial color={color} depthTest={false} toneMapped={false} />
+          <cylinderGeometry args={[node.id === selectedId ? 0.4 : 0.32, node.id === selectedId ? 0.4 : 0.32, 0.08, 20]} />
+          <meshBasicMaterial color={node.id === selectedId ? '#f4d35e' : color} depthTest={false} toneMapped={false} />
         </mesh>
       ))}
     </group>

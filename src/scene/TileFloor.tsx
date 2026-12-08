@@ -198,6 +198,8 @@ export function TileFloor() {
   const floorOutlineEdited = usePlanner((s) => s.floorOutlineEdited)
   const floorHandles = usePlanner((s) => s.floorHandles)
   const sideZone = usePlanner((s) => s.sideZone)
+  const selectedFloorNodeId = usePlanner((s) => s.selectedFloorNodeId)
+  const selectedSideNodeId = usePlanner((s) => s.selectedSideNodeId)
   const size = floorSize(ground, floor)
   const polygon = floorOutlineEdited && floorNodes.length >= 3
   const tiles = useMemo(() => tileLayout(size.width, size.depth, groutMm), [size.width, size.depth, groutMm])
@@ -324,6 +326,8 @@ export function TileFloor() {
             nodeName="FloorNode"
             lineName="FloorOutlineLine"
             groupName="FloorOutline"
+            selectedId={selectedFloorNodeId}
+            onSelect={(id) => actions.selectFloorNode(id)}
             onMove={(id, x, z) => actions.moveFloorNode(id, x, z)}
           />
         )}
@@ -334,6 +338,8 @@ export function TileFloor() {
             nodeName="SideNode"
             lineName="SideOutlineLine"
             groupName="SideOutline"
+            selectedId={selectedSideNodeId}
+            onSelect={(id) => actions.selectSideNode(id)}
             onMove={(id, x, z) => actions.moveSideNode(id, x, z)}
           />
         )}

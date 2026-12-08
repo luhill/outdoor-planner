@@ -23,6 +23,8 @@ export function FrontStrip() {
         z: placement.z,
         width: placement.width,
         depth: placement.depth,
+        leftX: placement.leftX,
+        rightX: placement.rightX,
         innerZ: placement.innerZ,
         outerZ: placement.outerZ,
         texture: placement.texture,

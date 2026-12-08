@@ -228,6 +228,9 @@ export function Sidebar() {
                 <button type="button" data-testid="add-floor-node" onClick={() => actions.addFloorNode()}>
                   Add floor node
                 </button>
+                <button type="button" data-testid="delete-floor-node" onClick={() => actions.deleteFloorNode()}>
+                  Delete node
+                </button>
                 <button type="button" data-testid="floor-nodes-done" onClick={() => actions.finishFloorOutline()}>
                   Done
                 </button>
@@ -243,12 +246,12 @@ export function Sidebar() {
               </button>
             )}
           </div>
-          <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape. Done hides the handles and keeps the outline.</p>
+          <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape. Click a handle, then Delete node, to remove it. A shape keeps at least three nodes. Done hides the handles and keeps the outline.</p>
           <h3>Front strip</h3>
-          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and runs 30 cm past the tiles. Depth grows away from the wall. Center from wall moves the strip, including back toward the house. Grass, pebbles, or an upload, separate from the tile package.</p>
+          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and 30 cm past the tiles. The corner you set is the far right, furthest from the wall. Width grows to the left from there. Depth grows toward the wall. Grass, pebbles, or an upload, separate from the tile package.</p>
           <div className="grid2">
-            <NumberField label="Center along wall (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.x} onChange={(x) => actions.setFrontZone({ x })} />
-            <NumberField label="Center from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.z} onChange={(z) => actions.setFrontZone({ z })} />
+            <NumberField label="Far right corner (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.rightX} onChange={(x) => actions.setFrontZone({ x })} />
+            <NumberField label="Corner from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.outerZ} onChange={(z) => actions.setFrontZone({ z })} />
           </div>
           <div className="grid2">
             <NumberField label="Strip width (m)" testId="strip-width" digits={2} step={0.05} min={0.3} max={40} value={strip.width} onChange={(width) => actions.setFrontZone({ width })} />
@@ -276,12 +279,15 @@ export function Sidebar() {
             />
           </label>
           <h3>Left zone</h3>
-          <p className="note">Its own rectangle under the tiles, with width, depth, and placement. Those do not follow the tile area or its handles. Edit its nodes to drag the outline. Done hides the handles and keeps the shape. Grass, pebbles, or an upload, same choices as the strip.</p>
+          <p className="note">Its own shape under the tiles, separate from the tile handles. Drag its nodes to reshape it. Click a handle, then Delete node, to remove it. Done hides the handles and keeps the shape. Grass, pebbles, or an upload, same choices as the strip.</p>
           <div className="row">
             {sideZone.handles ? (
               <>
                 <button type="button" data-testid="add-side-node" onClick={() => actions.addSideNode()}>
                   Add left node
+                </button>
+                <button type="button" data-testid="delete-side-node" onClick={() => actions.deleteSideNode()}>
+                  Delete node
                 </button>
                 <button type="button" data-testid="side-nodes-done" onClick={() => actions.finishSideOutline()}>
                   Done
@@ -297,14 +303,6 @@ export function Sidebar() {
                 Reset left zone
               </button>
             )}
-          </div>
-          <div className="grid2">
-            <NumberField label="Center along wall (m)" testId="side-x" digits={2} step={0.05} min={-30} max={50} value={sideZone.x} onChange={(x) => actions.setSideZone({ x })} />
-            <NumberField label="Center from wall (m)" testId="side-z" digits={2} step={0.05} min={-5} max={40} value={sideZone.z} onChange={(z) => actions.setSideZone({ z })} />
-          </div>
-          <div className="grid2">
-            <NumberField label="Zone width (m)" testId="side-width" digits={2} step={0.05} min={0.3} max={40} value={sideZone.width} onChange={(width) => actions.setSideZone({ width })} />
-            <NumberField label="Zone depth (m)" testId="side-depth" digits={2} step={0.05} min={0.3} max={40} value={sideZone.depth} onChange={(depth) => actions.setSideZone({ depth })} />
           </div>
           <div className="row">
             <button type="button" data-testid="side-grass" className={sideZone.texture === 'grass' ? 'on' : ''} onClick={() => actions.setSideZone({ texture: 'grass' })}>

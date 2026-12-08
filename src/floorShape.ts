@@ -9,7 +9,9 @@ export type FrontTexture = 'grass' | 'pebbles' | 'upload'
 export type FrontZone = {
   /** False uses a strip derived from the current floor. Moving or resizing locks it. */
   edited: boolean
+  /** Far right corner, along the wall. Width extends to the left from here. */
   x: number
+  /** That same corner's distance from the wall. Depth extends toward the wall from here. */
   z: number
   width: number
   depth: number
@@ -127,10 +129,11 @@ export function tileFrontZ(ground: GroundSettings, floor: FloorSettings, nodes: 
 }
 
 /**
- * The strip along the yard edge, opposite the wall. Half the floor width,
- * and 30 cm past the tile edge, until the user moves or resizes it.
- * Depth grows away from the wall. The stored center is used as-is, so a
- * smaller center-from-wall moves the strip toward the house.
+ * The strip along the yard edge, opposite the wall. Until it is edited it is
+ * half the floor width and 30 cm past the tiles, centered on the floor.
+ * After that, x and z are the far right corner (furthest from the wall).
+ * Width grows to the left. Depth grows toward the wall. x/z in the result
+ * are the mesh center.
  */
 export function frontZonePlacement(
   ground: GroundSettings,
@@ -143,28 +146,21 @@ export function frontZonePlacement(
   const limitZ = tileFrontZ(ground, floor, nodes, outlineEdited)
   const texture = zone.texture
   const uploadUrl = zone.uploadUrl
-  if (!zone.edited) {
-    const depth = 0.3
-    return {
-      x: size.x0 + size.width / 2,
-      z: limitZ + depth / 2,
-      width: size.width / 2,
-      depth,
-      innerZ: limitZ,
-      outerZ: limitZ + depth,
-      texture,
-      uploadUrl,
-    }
-  }
-  const depth = zone.depth
-  const innerZ = zone.z - depth / 2
+  const width = zone.edited ? zone.width : size.width / 2
+  const depth = zone.edited ? zone.depth : 0.3
+  const rightX = zone.edited ? zone.x : size.x0 + size.width / 2 + width / 2
+  const outerZ = zone.edited ? zone.z : limitZ + depth
+  const leftX = rightX - width
+  const innerZ = outerZ - depth
   return {
-    x: zone.x,
-    z: zone.z,
-    width: zone.width,
+    x: leftX + width / 2,
+    z: innerZ + depth / 2,
+    width,
     depth,
+    leftX,
+    rightX,
     innerZ,
-    outerZ: innerZ + depth,
+    outerZ,
     texture,
     uploadUrl,
   }

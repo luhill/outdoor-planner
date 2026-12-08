@@ -162,6 +162,8 @@ type State = {
   floorHandles: boolean
   frontZone: FrontZone
   sideZone: SideZone
+  selectedFloorNodeId: string | null
+  selectedSideNodeId: string | null
 }
 
 const interaction = {
@@ -214,6 +216,8 @@ let state: State = {
   floorHandles: session.floorHandles,
   frontZone: session.frontZone,
   sideZone: session.sideZone,
+  selectedFloorNodeId: null,
+  selectedSideNodeId: null,
 }
 
 const listeners = new Set<() => void>()
@@ -788,31 +792,49 @@ export const actions = {
     set({ floorNodes: [...nodes, node], floorOutlineEdited: true, status: 'Tiles follow the floor outline.' })
     persistSession()
   },
+  selectFloorNode(id: string) {
+    set({ selectedFloorNodeId: id })
+  },
   moveFloorNode(id: string, x: number, z: number) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return
     const nextX = Math.min(60, Math.max(-30, x))
     const nextZ = Math.min(40, Math.max(-5, z))
     const floorNodes = state.floorNodes.map((node) => (node.id === id ? { ...node, x: nextX, z: nextZ } : node))
-    set({ floorNodes, floorOutlineEdited: true })
+    set({ floorNodes, floorOutlineEdited: true, selectedFloorNodeId: id })
+    persistSession()
+  },
+  deleteFloorNode(id?: string) {
+    const nodes = state.floorNodes
+    if (nodes.length <= 3) {
+      set({ status: 'The tile outline needs at least three nodes.' })
+      return
+    }
+    const target = id && nodes.some((node) => node.id === id) ? id : state.selectedFloorNodeId
+    const removeId = target && nodes.some((node) => node.id === target) ? target : nodes[nodes.length - 1]?.id
+    if (!removeId) return
+    const floorNodes = nodes.filter((node) => node.id !== removeId)
+    set({
+      floorNodes,
+      floorOutlineEdited: true,
+      selectedFloorNodeId: floorNodes[floorNodes.length - 1]?.id ?? null,
+      status: 'That floor node is removed.',
+    })
     persistSession()
   },
   resetFloorOutline() {
-    set({ floorNodes: [], floorOutlineEdited: false, floorHandles: false, status: 'Tiles fill the rectangular floor.' })
+    set({ floorNodes: [], floorOutlineEdited: false, floorHandles: false, selectedFloorNodeId: null, status: 'Tiles fill the rectangular floor.' })
     persistSession()
   },
   setFrontZone(patch: Partial<Pick<FrontZone, 'x' | 'z' | 'width' | 'depth' | 'texture'>>) {
     const current = frontZonePlacement(state.ground, state.floor, state.frontZone, state.floorNodes, state.floorOutlineEdited)
     const geometry = patch.x != null || patch.z != null || patch.width != null || patch.depth != null
     const edited = state.frontZone.edited || geometry
-    const depth = clampNum(patch.depth ?? current.depth, 0.05, 8, current.depth)
-    let center = patch.z ?? current.z
-    if (patch.depth != null && patch.z == null) center = current.innerZ + depth / 2
     const next: FrontZone = {
       edited,
-      x: clampNum(patch.x ?? (edited ? current.x : state.frontZone.x), -30, 50, current.x),
-      z: clampNum(center, -5, 40, current.z),
-      width: clampNum(patch.width ?? (edited ? current.width : state.frontZone.width), 0.3, 40, current.width),
-      depth,
+      x: clampNum(patch.x ?? current.rightX, -30, 50, current.rightX),
+      z: clampNum(patch.z ?? current.outerZ, -5, 40, current.outerZ),
+      width: clampNum(patch.width ?? current.width, 0.3, 40, current.width),
+      depth: clampNum(patch.depth ?? current.depth, 0.05, 8, current.depth),
       texture: patch.texture ?? state.frontZone.texture,
       uploadUrl: state.frontZone.uploadUrl,
     }
@@ -883,17 +905,38 @@ export const actions = {
     })
     persistSession()
   },
+  selectSideNode(id: string) {
+    set({ selectedSideNodeId: id })
+  },
   moveSideNode(id: string, x: number, z: number) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return
     const nextX = Math.min(60, Math.max(-30, x))
     const nextZ = Math.min(40, Math.max(-5, z))
     const nodes = state.sideZone.nodes.map((node) => (node.id === id ? { ...node, x: nextX, z: nextZ } : node))
-    set({ sideZone: { ...state.sideZone, ...sideNodeBounds(nodes), nodes, edited: true } })
+    set({ sideZone: { ...state.sideZone, ...sideNodeBounds(nodes), nodes, edited: true }, selectedSideNodeId: id })
+    persistSession()
+  },
+  deleteSideNode(id?: string) {
+    const nodes = state.sideZone.nodes
+    if (nodes.length <= 3) {
+      set({ status: 'The left zone needs at least three nodes.' })
+      return
+    }
+    const target = id && nodes.some((node) => node.id === id) ? id : state.selectedSideNodeId
+    const removeId = target && nodes.some((node) => node.id === target) ? target : nodes[nodes.length - 1]?.id
+    if (!removeId) return
+    const nextNodes = nodes.filter((node) => node.id !== removeId)
+    set({
+      sideZone: { ...state.sideZone, ...sideNodeBounds(nextNodes), nodes: nextNodes, edited: true },
+      selectedSideNodeId: nextNodes[nextNodes.length - 1]?.id ?? null,
+      status: 'That left-zone node is removed.',
+    })
     persistSession()
   },
   resetSideOutline() {
     set({
       sideZone: { ...state.sideZone, nodes: [], edited: false, handles: false },
+      selectedSideNodeId: null,
       status: 'The left zone is back to its rectangle.',
     })
     persistSession()
