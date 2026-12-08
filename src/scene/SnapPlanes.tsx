@@ -39,7 +39,7 @@ export function SnapPlanes() {
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
   const slope = (roof.slopeDeg * Math.PI) / 180
-  const sheet = sheetLength(ground.depth, roof)
+  const sheet = sheetLength(roof.depth, roof)
   const pitch = (ground.pitchDeg * Math.PI) / 180
   const roll = (ground.rollDeg * Math.PI) / 180
 
@@ -58,9 +58,9 @@ export function SnapPlanes() {
         </group>
       )}
       {showRoof && (
-        <group name="CeilingGuide" position={[ground.width / 2, roof.wallHeight, 0]} rotation={[-slope, 0, 0]}>
+        <group name="CeilingGuide" position={[ground.width / 2, roof.wallHeight, 0]} rotation={[-slope, 0, 0]} userData={{ width: roof.width, depth: roof.depth }}>
           <group position={[0, 0.02, sheet / 2]} rotation={[Math.PI / 2, 0, 0]}>
-            <GuideFill width={ground.width} height={sheet} fill="#e39b2d" edge="#8a4e08" opacity={0.32} />
+            <GuideFill width={roof.width} height={sheet} fill="#e39b2d" edge="#8a4e08" opacity={0.32} />
           </group>
         </group>
       )}

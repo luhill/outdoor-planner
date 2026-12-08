@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { libraryModelUrlOrNull } from './libraryModels'
 import {
   DEFAULT_FLOOR,
   DEFAULT_GROUND,
@@ -11,6 +12,7 @@ import {
   sanitizeFloor,
   sanitizeGround,
   sanitizeRoof,
+  worldToFloor,
   type FloorSettings,
   type GroundSettings,
   type PlaneSettings,
@@ -20,6 +22,18 @@ import {
 import { BUILTIN_PRESETS, parseLayout, serializeLayout } from './presets'
 import { fingerprintBytes, splatKind, type SplatKind } from './splats'
 import { TILE_MAP_LABEL, classifyTileMap, isTileImage, type TileMapKind } from './tileMaps'
+import type { TilePackage } from './tilePackages'
+import {
+  DEFAULT_FRONT_ZONE,
+  DEFAULT_SIDE_ZONE,
+  frontZonePlacement,
+  rectangleNodes,
+  sideZoneCorners,
+  type FloorNode,
+  type FrontTexture,
+  type FrontZone,
+  type SideZone,
+} from './floorShape'
 import { TYPE_LABEL, type FurnitureItem, type FurnitureType, type SavedItem, type UserPreset } from './types'
 
 const CURRENT_KEY = 'patio-planner-current'
@@ -28,7 +42,6 @@ const SPLAT_KEY = 'patio-planner-splat-align'
 const SESSION_KEY = 'patio-planner-session'
 const LIBRARY_KEY = 'patio-planner-alignments'
 
-export type TransformMode = 'translate' | 'rotate'
 export type ViewMode = 'orbit' | 'walk' | 'top'
 
 export type SplatAlign = {
@@ -95,23 +108,39 @@ type Session = {
   ground: GroundSettings
   roof: RoofSettings
   floor: FloorSettings
+  showFloor: boolean
+  showSplat: boolean
+  showGround: boolean
+  showWall: boolean
+  showRoof: boolean
+  showStrip: boolean
+  showSide: boolean
+  showGrid: boolean
   groutMm: number
   groutColor: string
   tileId: string
   tileHeightMm: number
   cabinetColor: string
   counterColor: string
+  floorNodes: FloorNode[]
+  floorOutlineEdited: boolean
+  floorHandles: boolean
+  frontZone: FrontZone
+  sideZone: SideZone
 }
 
 type State = {
   items: FurnitureItem[]
   selectedId: string | null
-  transformMode: TransformMode
   snap: boolean
   snapSize: number
   showGround: boolean
   showWall: boolean
   showRoof: boolean
+  showFloor: boolean
+  showSplat: boolean
+  showStrip: boolean
+  showSide: boolean
   activePlane: SnapPlaneId
   showGrid: boolean
   hour: number
@@ -133,9 +162,18 @@ type State = {
   groutColor: string
   tileId: string
   tileUploads: TileUpload[]
+  tilePackages: TilePackage[]
+  tilePackagesReady: boolean
   tileHeightMm: number
   cabinetColor: string
   counterColor: string
+  floorNodes: FloorNode[]
+  floorOutlineEdited: boolean
+  floorHandles: boolean
+  frontZone: FrontZone
+  sideZone: SideZone
+  selectedFloorNodeId: string | null
+  selectedSideNodeId: string | null
 }
 
 const interaction = {
@@ -151,14 +189,17 @@ const session = loadSession()
 let state: State = {
   items: loadCurrent(session),
   selectedId: null,
-  transformMode: 'translate',
   snap: true,
   snapSize: 0.25,
-  showGround: true,
-  showWall: true,
-  showRoof: true,
+  showGround: session.showGround,
+  showWall: session.showWall,
+  showRoof: session.showRoof,
+  showFloor: session.showFloor,
+  showSplat: session.showSplat,
+  showStrip: session.showStrip,
+  showSide: session.showSide,
   activePlane: 'ground',
-  showGrid: false,
+  showGrid: session.showGrid,
   hour: 13,
   view: 'orbit',
   dragging: false,
@@ -178,9 +219,18 @@ let state: State = {
   groutColor: session.groutColor,
   tileId: session.tileId,
   tileUploads: [],
+  tilePackages: [],
+  tilePackagesReady: false,
   tileHeightMm: session.tileHeightMm,
   cabinetColor: session.cabinetColor,
   counterColor: session.counterColor,
+  floorNodes: session.floorNodes,
+  floorOutlineEdited: session.floorOutlineEdited,
+  floorHandles: session.floorHandles,
+  frontZone: session.frontZone,
+  sideZone: session.sideZone,
+  selectedFloorNodeId: null,
+  selectedSideNodeId: null,
 }
 
 const listeners = new Set<() => void>()
@@ -226,15 +276,24 @@ function hexColor(value: unknown, fallback: string) {
 }
 
 export function toSaved(items: FurnitureItem[]): SavedItem[] {
-  return items.map((item) => ({
-    type: item.type,
-    x: round(item.position[0]),
-    y: round(item.plane === 'roof' ? roofHeight(item.position[2], state.roof) : item.position[1]),
-    z: round(item.position[2]),
-    rotationDeg: round((item.rotationY * 180) / Math.PI),
-    plane: item.plane,
-    modelName: item.modelName,
-  }))
+  return items.map((item) => {
+    const modelUrl = libraryModelUrlOrNull(item.modelUrl)
+    return {
+      type: item.type,
+      x: round(item.position[0]),
+      y: round(item.position[1]),
+      z: round(item.position[2]),
+      rotationDeg: round((item.rotationY * 180) / Math.PI),
+      plane: item.plane,
+      modelName: item.modelName,
+      ...(modelUrl ? { modelUrl } : {}),
+      ...(item.type === 'custom' ? { scale: round(item.modelScale ?? 1) } : {}),
+      ...(item.type === 'custom' && item.stayLevel ? { level: true } : {}),
+      ...(item.type === 'custom' && item.footprint
+        ? { footprint: { width: round(item.footprint.width), depth: round(item.footprint.depth) } }
+        : {}),
+    }
+  })
 }
 
 function round(n: number) {
@@ -266,43 +325,64 @@ export function sanitizePose(data: (Partial<SplatAlign> & { yawDeg?: number }) |
 
 function hydrate(saved: SavedItem, planes: PlaneSettings): FurnitureItem {
   const plane = saved.plane === 'wall' || saved.plane === 'roof' ? saved.plane : 'ground'
+  const rotationY = (saved.rotationDeg * Math.PI) / 180
   const raw: [number, number, number] = [saved.x, saved.y ?? 0, saved.z]
+  const position = projectToPlane(plane, saved.type, raw, { settings: planes, yaw: rotationY })
+  if (plane === 'roof' && saved.y != null) position[1] = round(saved.y)
   return {
     id: uid(),
     type: saved.type,
     name: saved.modelName || TYPE_LABEL[saved.type],
     plane,
-    position: projectToPlane(plane, saved.type, raw, { settings: planes }),
-    rotationY: (saved.rotationDeg * Math.PI) / 180,
+    position,
+    rotationY,
     modelName: saved.modelName,
+    modelUrl: libraryModelUrlOrNull(saved.modelUrl),
+    ...(saved.type === 'custom' ? { modelScale: clampNum(saved.scale, 0.05, 50, 1) } : {}),
+    ...(saved.type === 'custom' && saved.level ? { stayLevel: true } : {}),
+    ...(saved.type === 'custom' && saved.footprint ? { footprint: savedFootprint(saved.footprint) } : {}),
   }
 }
 
-/** Pieces sitting on the patio keep the same place on the rectangle when it grows or shrinks. */
-function followGroundResize(items: FurnitureItem[], prev: GroundSettings, next: GroundSettings) {
-  const sx = prev.width > 1e-6 ? next.width / prev.width : 1
-  const sz = prev.depth > 1e-6 ? next.depth / prev.depth : 1
-  if (Math.abs(sx - 1) < 1e-6 && Math.abs(sz - 1) < 1e-6) return items
-  return items.map((item) => {
-    if (item.plane !== 'ground') return item
-    const onSlab =
-      item.position[0] >= -0.05 &&
-      item.position[0] <= prev.width + 0.05 &&
-      item.position[2] >= -0.05 &&
-      item.position[2] <= prev.depth + 0.05
-    if (!onSlab) return item
-    const position: [number, number, number] = [round(item.position[0] * sx), 0, round(item.position[2] * sz)]
-    return { ...item, position }
-  })
+function savedFootprint(value: { width: number; depth: number } | undefined) {
+  if (!value) return undefined
+  const width = clampNum(value.width, 0.01, 40, 0)
+  const depth = clampNum(value.depth, 0.01, 40, 0)
+  if (width < 0.01 || depth < 0.01) return undefined
+  return { width, depth }
 }
 
-function syncRoofItems(items: FurnitureItem[], roof: RoofSettings) {
+function clearPin(item: FurnitureItem): FurnitureItem {
+  if (!item.pinned) return item
+  const next = { ...item }
+  delete next.pinned
+  return next
+}
+
+/**
+ * A wider or deeper reference moves the tilt pivot. Rewrite patio coordinates so
+ * each floor piece keeps the world point it had before the size change.
+ * Pitch, roll, floor height, and floor pitch are left for the next draw, so those
+ * still carry the piece with the floor.
+ */
+function preserveWorldOnGroundSize(
+  items: FurnitureItem[],
+  prevGround: GroundSettings,
+  nextGround: GroundSettings,
+  prevFloor: FloorSettings,
+  nextFloor: FloorSettings,
+) {
+  const widthSame = Math.abs(prevGround.width - nextGround.width) < 1e-6
+  const depthSame = Math.abs(prevGround.depth - nextGround.depth) < 1e-6
+  if (widthSame && depthSame) return items.map(clearPin)
+  const sizedGround: GroundSettings = { ...nextGround, pitchDeg: prevGround.pitchDeg, rollDeg: prevGround.rollDeg }
+  const sizedFloor: FloorSettings = { ...nextFloor, height: prevFloor.height, pitchDeg: prevFloor.pitchDeg }
   return items.map((item) => {
-    if (item.plane !== 'roof') return item
-    const y = round(roofHeight(item.position[2], roof))
-    if (Math.abs(item.position[1] - y) < 1e-6) return item
-    const position: [number, number, number] = [item.position[0], y, item.position[2]]
-    return { ...item, position }
+    const next = clearPin(item)
+    if (item.plane !== 'ground') return next
+    const contact = floorToWorld(item.position[0], item.position[2], prevGround, prevFloor)
+    const patio = worldToFloor(contact, sizedGround, sizedFloor)
+    return { ...next, position: [round(patio.x), 0, round(patio.z)] as [number, number, number] }
   })
 }
 
@@ -326,6 +406,120 @@ function builtinTile(id: string) {
   return id === 'sandstone' || id === 'concrete' || id === 'terracotta'
 }
 
+function storedTileId(id: string) {
+  return builtinTile(id) || id.startsWith('pkg:') ? id : DEFAULT_TILE_ID
+}
+
+function sanitizeFloorNodes(value: unknown): FloorNode[] {
+  if (!Array.isArray(value)) return []
+  const nodes: FloorNode[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue
+    const rec = entry as { id?: unknown; x?: unknown; z?: unknown }
+    if (typeof rec.id !== 'string' || !rec.id) continue
+    if (!Number.isFinite(rec.x) || !Number.isFinite(rec.z)) continue
+    nodes.push({ id: rec.id, x: rec.x as number, z: rec.z as number })
+    if (nodes.length >= 32) break
+  }
+  return nodes
+}
+
+function sanitizeFrontZone(value: unknown): FrontZone {
+  const base = { ...DEFAULT_FRONT_ZONE }
+  if (!value || typeof value !== 'object') return base
+  const rec = value as Partial<FrontZone>
+  const texture = zoneTexture(rec.texture)
+  return {
+    edited: rec.edited === true,
+    x: clampNum(rec.x, -30, 50, 0),
+    z: clampNum(rec.z, -5, 40, 0),
+    width: clampNum(rec.width, 0.3, 40, 0.3),
+    depth: clampNum(rec.depth, 0.05, 8, 0.3),
+    texture,
+    uploadUrl: null,
+  }
+}
+
+function persistedFrontZone(zone: FrontZone): FrontZone {
+  return {
+    ...zone,
+    texture: zone.texture === 'upload' ? 'grass' : zone.texture,
+    uploadUrl: null,
+  }
+}
+
+function zoneTexture(value: unknown): FrontTexture {
+  if (value === 'pebbles') return 'cobble'
+  if (value === 'grass' || value === 'turf' || value === 'cobble' || value === 'granite') return value
+  return 'grass'
+}
+
+function sanitizeSideZone(value: unknown): SideZone {
+  const base = { ...DEFAULT_SIDE_ZONE }
+  if (!value || typeof value !== 'object') return base
+  const rec = value as Partial<SideZone>
+  const placed = typeof rec.x === 'number' && typeof rec.z === 'number' && typeof rec.width === 'number' && typeof rec.depth === 'number'
+  const nodes = sanitizeFloorNodes(rec.nodes)
+  if (!placed) return { ...base, nodes: [], texture: zoneTexture(rec.texture) }
+  return {
+    x: clampNum(rec.x, -30, 50, base.x),
+    z: clampNum(rec.z, -5, 40, base.z),
+    width: clampNum(rec.width, 0.3, 40, base.width),
+    depth: clampNum(rec.depth, 0.3, 40, base.depth),
+    edited: rec.edited === true && nodes.length >= 3,
+    handles: rec.handles === true,
+    nodes,
+    texture: zoneTexture(rec.texture),
+    uploadUrl: null,
+  }
+}
+
+function persistedSideZone(zone: SideZone): SideZone {
+  return {
+    ...zone,
+    nodes: zone.nodes,
+    texture: zone.texture === 'upload' ? 'grass' : zone.texture,
+    uploadUrl: null,
+  }
+}
+
+function sideNodeBounds(nodes: FloorNode[]) {
+  let minX = Infinity
+  let maxX = -Infinity
+  let minZ = Infinity
+  let maxZ = -Infinity
+  for (const node of nodes) {
+    minX = Math.min(minX, node.x)
+    maxX = Math.max(maxX, node.x)
+    minZ = Math.min(minZ, node.z)
+    maxZ = Math.max(maxZ, node.z)
+  }
+  return {
+    x: (minX + maxX) / 2,
+    z: (minZ + maxZ) / 2,
+    width: Math.max(maxX - minX, 0.3),
+    depth: Math.max(maxZ - minZ, 0.3),
+  }
+}
+
+function placeSideNodes(nodes: FloorNode[], from: SideZone, to: Pick<SideZone, 'x' | 'z' | 'width' | 'depth'>) {
+  const sx = from.width > 1e-6 ? to.width / from.width : 1
+  const sz = from.depth > 1e-6 ? to.depth / from.depth : 1
+  return nodes.map((node) => ({
+    ...node,
+    x: to.x + (node.x - from.x) * sx,
+    z: to.z + (node.z - from.z) * sz,
+  }))
+}
+
+function sideHandlesFor(zone: SideZone) {
+  return sideZoneCorners(zone, zone.nodes).map((node) => ({ ...node, id: node.id || uid() }))
+}
+
+function freshRectangle(ground: GroundSettings, floor: FloorSettings, existing: FloorNode[] = []) {
+  return rectangleNodes(ground, floor, existing).map((node) => ({ ...node, id: node.id || uid() }))
+}
+
 function persistSession() {
   try {
     const payload: Session = {
@@ -333,12 +527,25 @@ function persistSession() {
       ground: state.ground,
       roof: state.roof,
       floor: state.floor,
+      showFloor: state.showFloor,
+      showSplat: state.showSplat,
+      showGround: state.showGround,
+      showWall: state.showWall,
+      showRoof: state.showRoof,
+      showStrip: state.showStrip,
+      showSide: state.showSide,
+      showGrid: state.showGrid,
       groutMm: state.groutMm,
       groutColor: state.groutColor,
-      tileId: builtinTile(state.tileId) ? state.tileId : DEFAULT_TILE_ID,
+      tileId: storedTileId(state.tileId),
       tileHeightMm: state.tileHeightMm,
       cabinetColor: state.cabinetColor,
       counterColor: state.counterColor,
+      floorNodes: state.floorNodes,
+      floorOutlineEdited: state.floorOutlineEdited,
+      floorHandles: state.floorHandles,
+      frontZone: persistedFrontZone(state.frontZone),
+      sideZone: persistedSideZone(state.sideZone),
     }
     localStorage.setItem(SESSION_KEY, JSON.stringify(payload))
   } catch {
@@ -360,10 +567,7 @@ function loadCurrent(planes: Session): FurnitureItem[] {
     if (!raw) return []
     const parsed = parseLayout(JSON.parse(raw))
     const settings = { ground: planes.ground, roof: planes.roof, floor: planes.floor }
-    return syncRoofItems(
-      parsed.items.map((item) => hydrate(item, settings)),
-      planes.roof,
-    )
+    return parsed.items.map((item) => hydrate(item, settings))
   } catch {
     return []
   }
@@ -387,12 +591,25 @@ function loadSession(): Session {
     ground: { ...DEFAULT_GROUND },
     roof: { ...DEFAULT_ROOF },
     floor: { ...DEFAULT_FLOOR },
+    showFloor: true,
+    showSplat: true,
+    showGround: true,
+    showWall: true,
+    showRoof: true,
+    showStrip: true,
+    showSide: true,
+    showGrid: false,
     groutMm: DEFAULT_GROUT_MM,
     groutColor: DEFAULT_GROUT_COLOR,
     tileId: DEFAULT_TILE_ID,
     tileHeightMm: DEFAULT_TILE_HEIGHT_MM,
     cabinetColor: DEFAULT_CABINET_COLOR,
     counterColor: DEFAULT_COUNTER_COLOR,
+    floorNodes: [],
+    floorOutlineEdited: false,
+    floorHandles: false,
+    frontZone: { ...DEFAULT_FRONT_ZONE },
+    sideZone: { ...DEFAULT_SIDE_ZONE, nodes: [] },
   }
   try {
     const raw = localStorage.getItem(SESSION_KEY)
@@ -404,12 +621,25 @@ function loadSession(): Session {
         ground,
         roof: sanitizeRoof(data.roof),
         floor: sanitizeFloor(data.floor, ground),
+        showFloor: data.showFloor !== false,
+        showSplat: data.showSplat !== false,
+        showGround: data.showGround !== false,
+        showWall: data.showWall !== false,
+        showRoof: data.showRoof !== false,
+        showStrip: data.showStrip !== false,
+        showSide: data.showSide !== false,
+        showGrid: data.showGrid === true,
         groutMm: clampNum(data.groutMm, 0, 30, DEFAULT_GROUT_MM),
         groutColor: hexColor(data.groutColor, base.groutColor),
-        tileId: builtinTile(String(data.tileId)) ? String(data.tileId) : DEFAULT_TILE_ID,
+        tileId: storedTileId(typeof data.tileId === 'string' ? data.tileId : ''),
         tileHeightMm: clampNum(data.tileHeightMm, 0, 20, DEFAULT_TILE_HEIGHT_MM),
         cabinetColor: hexColor(data.cabinetColor, base.cabinetColor),
         counterColor: hexColor(data.counterColor, base.counterColor),
+        floorNodes: sanitizeFloorNodes(data.floorNodes),
+        floorOutlineEdited: data.floorOutlineEdited === true,
+        floorHandles: data.floorHandles === true,
+        frontZone: sanitizeFrontZone(data.frontZone),
+        sideZone: sanitizeSideZone(data.sideZone),
       }
     }
   } catch {
@@ -471,7 +701,7 @@ function applyRecord(record: AlignmentRecord, status: string, extra?: Partial<St
   const roof = sanitizeRoof(record.roof)
   const floor = sanitizeFloor(record.floor, ground)
   const splatAlign = sanitizePose(record.pose)
-  const items = syncRoofItems(followGroundResize(state.items, state.ground, ground), roof)
+  const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
   set({ ground, roof, floor, splatAlign, items, status, ...extra })
   persistCurrent(items)
   persistSession()
@@ -509,9 +739,6 @@ export const actions = {
     const item = id ? state.items.find((entry) => entry.id === id) : undefined
     set({ selectedId: id, ...(item ? { activePlane: item.plane } : {}) })
   },
-  setTransformMode(transformMode: TransformMode) {
-    set({ transformMode })
-  },
   setSnap(snap: boolean) {
     set({ snap })
   },
@@ -529,7 +756,7 @@ export const actions = {
       const y = floorToWorld(raw[0], WALL_SETBACK[selected.type], state.ground, state.floor)[1]
       raw = [raw[0], y, raw[2]]
     }
-    const position = projectToPlane(activePlane, selected.type, raw, { settings: settingsOf() })
+    const position = projectToPlane(activePlane, selected.type, raw, { settings: settingsOf(), yaw: selected.rotationY })
     const items = state.items.map((item) => (item.id === selected.id ? { ...item, plane: activePlane, position } : item))
     set({ activePlane, items, status: `${selected.name} on the ${activePlane} plane` })
     persistCurrent(items)
@@ -538,9 +765,27 @@ export const actions = {
     if (plane === 'ground') set({ showGround: visible })
     else if (plane === 'wall') set({ showWall: visible })
     else set({ showRoof: visible })
+    persistSession()
+  },
+  setShowFloor(showFloor: boolean) {
+    set({ showFloor })
+    persistSession()
+  },
+  setShowSplat(showSplat: boolean) {
+    set({ showSplat })
+    persistSession()
+  },
+  setShowStrip(showStrip: boolean) {
+    set({ showStrip })
+    persistSession()
+  },
+  setShowSide(showSide: boolean) {
+    set({ showSide })
+    persistSession()
   },
   setGrid(showGrid: boolean) {
     set({ showGrid })
+    persistSession()
   },
   setHour(hour: number) {
     set({ hour })
@@ -558,29 +803,242 @@ export const actions = {
   setGround(patch: Partial<GroundSettings>) {
     const ground = sanitizeGround({ ...state.ground, ...patch })
     const floor = sanitizeFloor(state.floor, ground)
-    const items = followGroundResize(state.items, state.ground, ground)
-    set({ ground, floor, items })
+    const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
+    const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(ground, floor, state.floorNodes) : state.floorNodes
+    set({ ground, floor, items, floorNodes })
     persistCurrent(items)
     persistSession()
   },
   setFloor(patch: Partial<FloorSettings>) {
     const floor = sanitizeFloor({ ...state.floor, ...patch }, state.ground)
-    set({ floor })
+    if (
+      floor.left === state.floor.left &&
+      floor.right === state.floor.right &&
+      floor.front === state.floor.front &&
+      floor.height === state.floor.height &&
+      floor.pitchDeg === state.floor.pitchDeg &&
+      floor.clipHeight === state.floor.clipHeight
+    ) {
+      return
+    }
+    const floorNodes = !state.floorOutlineEdited && state.floorNodes.length === 4 ? freshRectangle(state.ground, floor, state.floorNodes) : state.floorNodes
+    set({ floor, floorNodes })
+    persistSession()
+  },
+  showFloorHandles() {
+    if (state.floorNodes.length === 0) {
+      set({ floorNodes: freshRectangle(state.ground, state.floor), floorOutlineEdited: false, floorHandles: true, status: 'Corner handles are on the floor. Drag one to shape the tiles.' })
+    } else {
+      set({ floorHandles: true, status: 'Drag a handle to shape the tiles. Done hides the handles.' })
+    }
+    persistSession()
+  },
+  finishFloorOutline() {
+    set({ floorHandles: false, status: state.floorOutlineEdited ? 'Tiles keep this outline.' : 'Tiles fill the rectangular floor.' })
+    persistSession()
+  },
+  addFloorNode() {
+    if (!state.floorHandles || state.floorNodes.length === 0) {
+      actions.showFloorHandles()
+      return
+    }
+    const nodes = state.floorNodes
+    const last = nodes[nodes.length - 1]
+    const first = nodes[0]
+    if (!last || !first) return
+    const cx = nodes.reduce((sum, node) => sum + node.x, 0) / nodes.length
+    const cz = nodes.reduce((sum, node) => sum + node.z, 0) / nodes.length
+    const node = {
+      id: uid(),
+      x: (last.x + first.x) / 2 * 0.82 + cx * 0.18,
+      z: (last.z + first.z) / 2 * 0.82 + cz * 0.18,
+    }
+    set({ floorNodes: [...nodes, node], floorOutlineEdited: true, status: 'Tiles follow the floor outline.' })
+    persistSession()
+  },
+  selectFloorNode(id: string) {
+    set({ selectedFloorNodeId: id })
+  },
+  moveFloorNode(id: string, x: number, z: number) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return
+    const nextX = Math.min(60, Math.max(-30, x))
+    const nextZ = Math.min(40, Math.max(-5, z))
+    const floorNodes = state.floorNodes.map((node) => (node.id === id ? { ...node, x: nextX, z: nextZ } : node))
+    set({ floorNodes, floorOutlineEdited: true, selectedFloorNodeId: id })
+    persistSession()
+  },
+  deleteFloorNode(id?: string) {
+    const nodes = state.floorNodes
+    if (nodes.length <= 3) {
+      set({ status: 'The tile outline needs at least three nodes.' })
+      return
+    }
+    const target = id && nodes.some((node) => node.id === id) ? id : state.selectedFloorNodeId
+    const removeId = target && nodes.some((node) => node.id === target) ? target : nodes[nodes.length - 1]?.id
+    if (!removeId) return
+    const floorNodes = nodes.filter((node) => node.id !== removeId)
+    set({
+      floorNodes,
+      floorOutlineEdited: true,
+      selectedFloorNodeId: floorNodes[floorNodes.length - 1]?.id ?? null,
+      status: 'That floor node is removed.',
+    })
+    persistSession()
+  },
+  resetFloorOutline() {
+    set({ floorNodes: [], floorOutlineEdited: false, floorHandles: false, selectedFloorNodeId: null, status: 'Tiles fill the rectangular floor.' })
+    persistSession()
+  },
+  setFrontZone(patch: Partial<Pick<FrontZone, 'x' | 'z' | 'width' | 'depth' | 'texture'>>) {
+    const current = frontZonePlacement(state.ground, state.floor, state.frontZone, state.floorNodes, state.floorOutlineEdited)
+    const geometry = patch.x != null || patch.z != null || patch.width != null || patch.depth != null
+    const edited = state.frontZone.edited || geometry
+    const next: FrontZone = {
+      edited,
+      x: clampNum(patch.x ?? current.rightX, -30, 50, current.rightX),
+      z: clampNum(patch.z ?? current.outerZ, -5, 40, current.outerZ),
+      width: clampNum(patch.width ?? current.width, 0.3, 40, current.width),
+      depth: clampNum(patch.depth ?? current.depth, 0.05, 8, current.depth),
+      texture: patch.texture ?? state.frontZone.texture,
+      uploadUrl: state.frontZone.uploadUrl,
+    }
+    set({ frontZone: next })
+    persistSession()
+  },
+  setFrontZoneUpload(file: File) {
+    if (!file.type.startsWith('image/')) {
+      set({ status: 'The strip texture needs an image file.' })
+      return
+    }
+    if (state.frontZone.uploadUrl) URL.revokeObjectURL(state.frontZone.uploadUrl)
+    const uploadUrl = URL.createObjectURL(file)
+    set({ frontZone: { ...state.frontZone, texture: 'upload', uploadUrl }, status: 'Front strip uses the uploaded texture.' })
+    persistSession()
+  },
+  setSideZone(patch: Partial<Pick<SideZone, 'x' | 'z' | 'width' | 'depth' | 'texture'>>) {
+    const current = state.sideZone
+    const rect = {
+      x: clampNum(patch.x ?? current.x, -30, 50, current.x),
+      z: clampNum(patch.z ?? current.z, -5, 40, current.z),
+      width: clampNum(patch.width ?? current.width, 0.3, 40, current.width),
+      depth: clampNum(patch.depth ?? current.depth, 0.3, 40, current.depth),
+    }
+    const geometry = patch.x != null || patch.z != null || patch.width != null || patch.depth != null
+    let nodes = current.nodes
+    if (geometry && current.edited && current.nodes.length >= 3) nodes = placeSideNodes(current.nodes, current, rect)
+    else if (geometry && current.handles && !current.edited) nodes = sideHandlesFor({ ...current, ...rect })
+    const next: SideZone = {
+      ...current,
+      ...rect,
+      nodes,
+      texture: patch.texture ?? current.texture,
+    }
+    set({ sideZone: next })
+    persistSession()
+  },
+  showSideHandles() {
+    const current = state.sideZone
+    const nodes = current.edited && current.nodes.length >= 3 ? current.nodes : sideHandlesFor(current)
+    set({ sideZone: { ...current, nodes, handles: true }, status: 'Drag a handle to shape the left zone. Done hides the handles.' })
+    persistSession()
+  },
+  finishSideOutline() {
+    set({ sideZone: { ...state.sideZone, handles: false }, status: state.sideZone.edited ? 'The left zone keeps this outline.' : 'The left zone keeps its rectangle.' })
+    persistSession()
+  },
+  addSideNode() {
+    if (!state.sideZone.handles || state.sideZone.nodes.length === 0) {
+      actions.showSideHandles()
+      return
+    }
+    const nodes = state.sideZone.nodes
+    const last = nodes[nodes.length - 1]
+    const first = nodes[0]
+    if (!last || !first) return
+    const cx = nodes.reduce((sum, node) => sum + node.x, 0) / nodes.length
+    const cz = nodes.reduce((sum, node) => sum + node.z, 0) / nodes.length
+    const node = {
+      id: uid(),
+      x: ((last.x + first.x) / 2) * 0.82 + cx * 0.18,
+      z: ((last.z + first.z) / 2) * 0.82 + cz * 0.18,
+    }
+    const nextNodes = [...nodes, node]
+    set({
+      sideZone: { ...state.sideZone, ...sideNodeBounds(nextNodes), nodes: nextNodes, edited: true },
+      status: 'The left zone follows its outline.',
+    })
+    persistSession()
+  },
+  selectSideNode(id: string) {
+    set({ selectedSideNodeId: id })
+  },
+  moveSideNode(id: string, x: number, z: number) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return
+    const nextX = Math.min(60, Math.max(-30, x))
+    const nextZ = Math.min(40, Math.max(-5, z))
+    const nodes = state.sideZone.nodes.map((node) => (node.id === id ? { ...node, x: nextX, z: nextZ } : node))
+    set({ sideZone: { ...state.sideZone, ...sideNodeBounds(nodes), nodes, edited: true }, selectedSideNodeId: id })
+    persistSession()
+  },
+  deleteSideNode(id?: string) {
+    const nodes = state.sideZone.nodes
+    if (nodes.length <= 3) {
+      set({ status: 'The left zone needs at least three nodes.' })
+      return
+    }
+    const target = id && nodes.some((node) => node.id === id) ? id : state.selectedSideNodeId
+    const removeId = target && nodes.some((node) => node.id === target) ? target : nodes[nodes.length - 1]?.id
+    if (!removeId) return
+    const nextNodes = nodes.filter((node) => node.id !== removeId)
+    set({
+      sideZone: { ...state.sideZone, ...sideNodeBounds(nextNodes), nodes: nextNodes, edited: true },
+      selectedSideNodeId: nextNodes[nextNodes.length - 1]?.id ?? null,
+      status: 'That left-zone node is removed.',
+    })
+    persistSession()
+  },
+  resetSideOutline() {
+    set({
+      sideZone: { ...state.sideZone, nodes: [], edited: false, handles: false },
+      selectedSideNodeId: null,
+      status: 'The left zone is back to its rectangle.',
+    })
+    persistSession()
+  },
+  setSideUpload(file: File) {
+    if (!file.type.startsWith('image/')) {
+      set({ status: 'The left zone needs an image file.' })
+      return
+    }
+    if (state.sideZone.uploadUrl) URL.revokeObjectURL(state.sideZone.uploadUrl)
+    const uploadUrl = URL.createObjectURL(file)
+    set({ sideZone: { ...state.sideZone, texture: 'upload', uploadUrl }, status: 'The left zone uses the uploaded texture.' })
     persistSession()
   },
   setRoof(patch: Partial<RoofSettings>) {
     const roof = sanitizeRoof({ ...state.roof, ...patch })
-    const items = syncRoofItems(state.items, roof)
-    set({ roof, items })
-    persistCurrent(items)
+    set({ roof })
     persistSession()
   },
   resetPlanes() {
     const ground = { ...DEFAULT_GROUND }
     const roof = { ...DEFAULT_ROOF }
     const floor = { ...DEFAULT_FLOOR }
-    const items = syncRoofItems(state.items, roof)
-    set({ ground, roof, floor, items, status: 'Reference is 16.7 × 5 m. The new floor matches it. Ceiling is 3.12 m at 5°.' })
+    const items = preserveWorldOnGroundSize(state.items, state.ground, ground, state.floor, floor)
+    if (state.frontZone.uploadUrl) URL.revokeObjectURL(state.frontZone.uploadUrl)
+    if (state.sideZone.uploadUrl) URL.revokeObjectURL(state.sideZone.uploadUrl)
+    set({
+      ground,
+      roof,
+      floor,
+      items,
+      floorNodes: [],
+      floorOutlineEdited: false,
+      floorHandles: false,
+      frontZone: { ...DEFAULT_FRONT_ZONE },
+      sideZone: { ...DEFAULT_SIDE_ZONE, nodes: [] },
+      status: 'Reference is 16.70 × 5.00 m. The new floor matches it. Ceiling is 16.70 × 5.00 m, 3.12 m at the wall, 5°.',
+    })
     persistCurrent(items)
     persistSession()
   },
@@ -610,7 +1068,7 @@ export const actions = {
       type,
       name: extra?.modelName || TYPE_LABEL[type],
       plane,
-      position: projectToPlane(plane, type, [x, y, z], { settings: settingsOf() }),
+      position: projectToPlane(plane, type, [x, y, z], { settings: settingsOf(), yaw: 0 }),
       rotationY: 0,
       modelUrl: extra?.modelUrl,
       modelName: extra?.modelName,
@@ -621,24 +1079,61 @@ export const actions = {
   },
   updateItem(
     id: string,
-    patch: Partial<Pick<FurnitureItem, 'position' | 'rotationY' | 'plane'>>,
+    patch: Partial<Pick<FurnitureItem, 'position' | 'rotationY' | 'plane' | 'modelScale'>>,
     options?: { prefer?: 'y' | 'z' },
   ) {
     let activePlane = state.activePlane
     const items = state.items.map((item) => {
       if (item.id !== id) return item
       const plane = patch.plane ?? item.plane
-      if (patch.position || patch.plane) {
-        const position = projectToPlane(plane, item.type, patch.position ?? item.position, {
+      const nextPatch =
+        patch.modelScale == null ? patch : { ...patch, modelScale: clampNum(patch.modelScale, 0.05, 50, item.modelScale ?? 1) }
+      if (nextPatch.position || nextPatch.plane) {
+        const position = projectToPlane(plane, item.type, nextPatch.position ?? item.position, {
           prefer: options?.prefer,
           settings: settingsOf(),
+          yaw: nextPatch.rotationY ?? item.rotationY,
         })
         if (state.selectedId === id) activePlane = plane
-        return { ...item, ...patch, plane, position }
+        const next = { ...item, ...nextPatch, plane, position }
+        delete next.pinned
+        return next
       }
-      return { ...item, ...patch }
+      return { ...item, ...nextPatch }
     })
     set({ items, activePlane })
+    persistCurrent(items)
+  },
+  setStayLevel(id: string, stayLevel: boolean) {
+    const found = state.items.find((item) => item.id === id)
+    if (!found || found.type !== 'custom' || found.plane !== 'ground') return
+    if (Boolean(found.stayLevel) === stayLevel) return
+    const items = state.items.map((item) => {
+      if (item.id !== id) return item
+      if (!stayLevel) {
+        const next = { ...item }
+        delete next.stayLevel
+        return next
+      }
+      return { ...item, stayLevel: true }
+    })
+    set({ items, status: stayLevel ? `${found.name} stays level on the low side` : `${found.name} follows the floor` })
+    persistCurrent(items)
+  },
+  setFootprint(id: string, width: number, depth: number) {
+    const found = state.items.find((item) => item.id === id)
+    if (!found || found.type !== 'custom') return
+    const footprint = { width: round(width), depth: round(depth) }
+    if (footprint.width < 0.01 || footprint.depth < 0.01) return
+    if (
+      found.footprint &&
+      Math.abs(found.footprint.width - footprint.width) < 1e-4 &&
+      Math.abs(found.footprint.depth - footprint.depth) < 1e-4
+    ) {
+      return
+    }
+    const items = state.items.map((item) => (item.id === id ? { ...item, footprint } : item))
+    set({ items })
     persistCurrent(items)
   },
   remove(id: string) {
@@ -830,10 +1325,19 @@ export const actions = {
     set({ groutMm, groutColor })
     persistSession()
   },
+  setTilePackages(tilePackages: TilePackage[]) {
+    set({ tilePackages, tilePackagesReady: true })
+  },
   setTile(tileId: string) {
-    const known = builtinTile(tileId) || state.tileUploads.some((tile) => tile.id === tileId)
+    const pkg = state.tilePackages.find((tile) => tile.id === tileId) ?? null
+    const known = builtinTile(tileId) || state.tileUploads.some((tile) => tile.id === tileId) || pkg != null
     if (!known) return
-    set({ tileId })
+    const tileHeightMm = pkg && pkg.displacementMm > 0 ? clampNum(pkg.displacementMm, 0, 20, pkg.displacementMm) : state.tileHeightMm
+    set({
+      tileId,
+      tileHeightMm,
+      status: pkg ? `Showing ${pkg.name}` : 'Showing tile',
+    })
     persistSession()
   },
   addTileFiles(list: File[]) {

@@ -7,6 +7,7 @@ import { Experience } from './scene/Experience'
 import { actions, getState, usePlanner } from './store'
 import { Sidebar } from './ui/Sidebar'
 import { splatKind } from './splats'
+import { fetchTilePackages } from './tilePackages'
 
 export function App() {
   const hour = usePlanner((s) => s.hour)
@@ -29,6 +30,20 @@ export function App() {
       })
       .catch(() => {
         if (!cancelled) actions.setSplatCatalog([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchTilePackages()
+      .then((packages) => {
+        if (!cancelled) actions.setTilePackages(packages)
+      })
+      .catch(() => {
+        if (!cancelled) actions.setTilePackages([])
       })
     return () => {
       cancelled = true
@@ -62,10 +77,13 @@ export function App() {
           camera={{ position: [20.5, 10.5, 16.5], fov: 42, near: 0.1, far: 200 }}
           gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
           onPointerMissed={() => actions.select(null)}
-          onCreated={({ scene, raycaster }) => {
+          onCreated={({ scene, raycaster, camera, gl }) => {
             raycaster.layers.set(1)
             if (import.meta.env.DEV) {
-              ;(window as Window & { __patioScene?: THREE.Scene }).__patioScene = scene
+              const dev = window as Window & { __patioScene?: THREE.Scene; __patioCamera?: THREE.Camera; __patioGl?: THREE.WebGLRenderer }
+              dev.__patioScene = scene
+              dev.__patioCamera = camera
+              dev.__patioGl = gl
             }
           }}
         >
@@ -73,15 +91,15 @@ export function App() {
         </Canvas>
         <div className="hud">
           <strong>
-            Reference {ground.width.toFixed(1)} × {ground.depth.toFixed(1)} m · floor {slab.width.toFixed(1)} × {slab.depth.toFixed(1)} m · ceiling {roof.slopeDeg.toFixed(1)}°
+            Reference {ground.width.toFixed(2)} × {ground.depth.toFixed(2)} m · floor {slab.width.toFixed(2)} × {slab.depth.toFixed(2)} m · ceiling {roof.slopeDeg.toFixed(1)}°
           </strong>
           <span>
-            {formatHour(hour)} · elev {sun.elevDeg.toFixed(0)}° · {view === 'orbit' ? 'Orbit' : view === 'walk' ? 'Walk, eye 1.7 m' : 'Top'}
+            {formatHour(hour)} · elev {sun.elevDeg.toFixed(0)}° · {view === 'orbit' ? 'Orbit' : view === 'walk' ? 'Walk, 1.7 m above the new floor' : 'Top'}
             {' · snap '}
             {activePlane}
           </span>
         </div>
-        {view === 'walk' && <div className="hint">Click to look · WASD or arrows to move · Esc releases the mouse</div>}
+        {view === 'walk' && <div className="hint">Click to look · WASD or arrows to move · eye stays 1.7 m above the new floor</div>}
       </main>
     </div>
   )
