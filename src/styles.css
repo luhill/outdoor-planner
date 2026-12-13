@@ -51,9 +51,37 @@ button, input, select { font: inherit; color: inherit; }
   font-size: 12.5px;
 }
 
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  margin: 14px -16px 0;
+  padding: 8px 16px;
+  background: #f7f4ee;
+  border-bottom: 1px solid #e4ddd2;
+}
+
+.tabs button {
+  flex: 1;
+  text-align: center;
+  padding: 6px 2px;
+  font-size: 12px;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+  margin-top: 8px;
+}
+
+.checks .check { margin-top: 4px; }
+
 section {
-  margin-top: 18px;
-  padding-top: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid #e4ddd2;
 }
 
@@ -109,6 +137,8 @@ button span { display: block; color: #6a645c; font-size: 12px; }
 
 .row { display: flex; gap: 6px; margin-top: 8px; }
 .row button { flex: 1; text-align: center; }
+.row.panels { flex-wrap: wrap; }
+.row.panels button { flex: 1 1 30%; padding: 6px 4px; font-size: 12px; }
 .texture-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .texture-row button { flex: 1 1 45%; text-align: center; }
 

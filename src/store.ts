@@ -4,7 +4,7 @@ import {
   DEFAULT_FLOOR,
   DEFAULT_GROUND,
   DEFAULT_ROOF,
-  WALL_SETBACK,
+  wallSetback,
   floorToWorld,
   planeForNewPiece,
   projectToPlane,
@@ -753,7 +753,7 @@ export const actions = {
     }
     let raw = selected.position
     if (activePlane === 'wall' && selected.plane === 'ground' && selected.type !== 'fan' && selected.type !== 'light') {
-      const y = floorToWorld(raw[0], WALL_SETBACK[selected.type], state.ground, state.floor)[1]
+      const y = floorToWorld(raw[0], wallSetback(selected.type), state.ground, state.floor)[1]
       raw = [raw[0], y, raw[2]]
     }
     const position = projectToPlane(activePlane, selected.type, raw, { settings: settingsOf(), yaw: selected.rotationY })
@@ -1059,7 +1059,7 @@ export const actions = {
           ? 1.7
           : type === 'fan'
             ? 2.5
-            : floorToWorld(x, WALL_SETBACK[type], state.ground, state.floor)[1]
+            : floorToWorld(x, wallSetback(type), state.ground, state.floor)[1]
         : plane === 'roof'
           ? roofHeight(z, state.roof)
           : 0

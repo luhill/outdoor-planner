@@ -4,7 +4,10 @@ import type { FurnitureType, SnapPlaneId } from './types'
 
 export type { SnapPlaneId }
 
-/** Distance from the wall (z = 0) to the piece origin so the back face sits on the wall. */
+/**
+ * Distance from the wall (z = 0) to a non-cabinet origin.
+ * Cabinets use half their depth instead, so the back face lands on z = 0.
+ */
 export const WALL_SETBACK: Record<FurnitureType, number> = {
   dining: 0.9,
   lounge: 0.5,
@@ -25,6 +28,13 @@ export const WALL_SETBACK: Record<FurnitureType, number> = {
   light: 0,
   side: 0.4,
   custom: 0.4,
+}
+
+/** Metres from the wall plane to the piece origin. A cabinet's back then sits on z = 0. */
+export function wallSetback(type: FurnitureType) {
+  const footprint = cabinetFootprint(type)
+  if (footprint) return footprint.depth / 2
+  return WALL_SETBACK[type]
 }
 
 export type GroundSettings = {
@@ -390,7 +400,7 @@ export function projectToPlane(
     }
     x = clamp(x, xMin, xMax)
     y = clamp(y, 0, roof.wallHeight + 0.3)
-    return [round3(x), round3(y), WALL_SETBACK[type]]
+    return [round3(x), round3(y), round3(wallSetback(type))]
   }
 
   if (options?.prefer === 'y') {

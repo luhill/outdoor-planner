@@ -78,6 +78,8 @@ export function Sidebar() {
       cancelled = true
     }
   }, [])
+  const [tab, setTab] = useState<'splat' | 'planes' | 'tiles' | 'pieces' | 'view'>('pieces')
+  const [planePanel, setPlanePanel] = useState<'ground' | 'floor' | 'strip' | 'side' | 'wall' | 'ceiling'>('floor')
   const jsonInput = useRef<HTMLInputElement>(null)
   const splatInput = useRef<HTMLInputElement>(null)
   const tileInput = useRef<HTMLInputElement>(null)
@@ -106,11 +108,28 @@ export function Sidebar() {
       <header className="brand">
         <p className="eyebrow">Outdoor planner</p>
         <h1>Patio</h1>
-        <p className="lede">The splat is the room. Planes are guides. 1 unit is 1 m.</p>
+        <p className="lede">1 unit is 1 m.</p>
       </header>
 
+      <div className="tabs" role="tablist">
+        {(
+          [
+            ['pieces', 'Pieces'],
+            ['planes', 'Planes'],
+            ['tiles', 'Tiles'],
+            ['splat', 'Splat'],
+            ['view', 'View'],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" data-testid={`tab-${id}`} aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'splat' && (
       <section>
-        <h2>Gaussian splat</h2>
+        <h2>Splat</h2>
         <p className="note splat-name" data-testid="splat-label">
           {splatLabel}
         </p>
@@ -152,16 +171,16 @@ export function Sidebar() {
             Clear upload
           </button>
         )}
-        <p className="note">Load a .ply or .splat here. It stays on this computer. Show splat hides the scan and leaves it loaded. Pose is position, rotation in degrees, and one scale.</p>
+        <p className="note">X pitches along the wall, Y turns about up, Z rolls out from the wall.</p>
         <div className="grid3">
           <NumberField label="X" testId="align-x" step={0.1} value={splatAlign.x} onChange={(x) => actions.setSplatAlign({ x })} />
           <NumberField label="Y" testId="align-y" step={0.1} value={splatAlign.y} onChange={(y) => actions.setSplatAlign({ y })} />
           <NumberField label="Z" testId="align-z" step={0.1} value={splatAlign.z} onChange={(z) => actions.setSplatAlign({ z })} />
         </div>
         <div className="grid3">
-          <NumberField label="Rot X (°)" testId="align-rot-x" step={0.1} value={splatAlign.rotXDeg} onChange={(rotXDeg) => actions.setSplatAlign({ rotXDeg })} />
-          <NumberField label="Rot Y (°)" testId="align-rot-y" step={0.1} value={splatAlign.rotYDeg} onChange={(rotYDeg) => actions.setSplatAlign({ rotYDeg })} />
-          <NumberField label="Rot Z (°)" testId="align-rot-z" step={0.1} value={splatAlign.rotZDeg} onChange={(rotZDeg) => actions.setSplatAlign({ rotZDeg })} />
+          <NumberField label="Rot X" testId="align-rot-x" step={0.1} value={splatAlign.rotXDeg} onChange={(rotXDeg) => actions.setSplatAlign({ rotXDeg })} />
+          <NumberField label="Rot Y" testId="align-rot-y" step={0.1} value={splatAlign.rotYDeg} onChange={(rotYDeg) => actions.setSplatAlign({ rotYDeg })} />
+          <NumberField label="Rot Z" testId="align-rot-z" step={0.1} value={splatAlign.rotZDeg} onChange={(rotZDeg) => actions.setSplatAlign({ rotZDeg })} />
         </div>
         <NumberField label="Scale" testId="align-scale" step={0.05} min={0.05} max={20} value={splatAlign.scale} onChange={(scale) => actions.setSplatAlign({ scale })} />
         <label className="check">
@@ -170,10 +189,12 @@ export function Sidebar() {
         </label>
         <AlignmentLibrary />
       </section>
+      )}
 
+      {tab === 'planes' && (
       <section>
         <h2>Planes</h2>
-        <p className="note">Choose where the next piece sticks. Each plane below has its own size. Show and hide choices are kept in this browser.</p>
+        <p className="note">Next piece uses the highlighted plane. Show and hide is remembered.</p>
         <div className="row">
           {PLANES.map((plane) => (
             <button key={plane.id} type="button" data-testid={`plane-${plane.id}`} className={activePlane === plane.id ? 'on' : ''} onClick={() => actions.setActivePlane(plane.id)}>
@@ -181,10 +202,57 @@ export function Sidebar() {
             </button>
           ))}
         </div>
+        <div className="checks">
+          <label className="check">
+            <input data-testid="guide-ground" type="checkbox" checked={showGround} onChange={(e) => actions.setGuide('ground', e.target.checked)} />
+            Reference
+          </label>
+          <label className="check">
+            <input data-testid="show-floor" type="checkbox" checked={showFloor} onChange={(e) => actions.setShowFloor(e.target.checked)} />
+            Floor
+          </label>
+          <label className="check">
+            <input data-testid="show-strip" type="checkbox" checked={showStrip} onChange={(e) => actions.setShowStrip(e.target.checked)} />
+            Front strip
+          </label>
+          <label className="check">
+            <input data-testid="show-side" type="checkbox" checked={showSide} onChange={(e) => actions.setShowSide(e.target.checked)} />
+            Left zone
+          </label>
+          <label className="check">
+            <input data-testid="guide-wall" type="checkbox" checked={showWall} onChange={(e) => actions.setGuide('wall', e.target.checked)} />
+            Wall
+          </label>
+          <label className="check">
+            <input data-testid="guide-roof" type="checkbox" checked={showRoof} onChange={(e) => actions.setGuide('roof', e.target.checked)} />
+            Ceiling
+          </label>
+          <label className="check">
+            <input data-testid="show-grid" type="checkbox" checked={showGrid} onChange={(e) => actions.setGrid(e.target.checked)} />
+            1 m grid
+          </label>
+        </div>
+        <div className="row panels">
+          {(
+            [
+              ['ground', 'Ground'],
+              ['floor', 'Floor'],
+              ['strip', 'Strip'],
+              ['side', 'Left'],
+              ['wall', 'Wall'],
+              ['ceiling', 'Ceiling'],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" data-testid={`panel-${id}`} className={planePanel === id ? 'on' : ''} onClick={() => setPlanePanel(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
 
+        {planePanel === 'ground' && (
         <div className="plane-group" data-testid="plane-group-ground">
           <h3>Reference ground</h3>
-          <p className="note">Match this rectangle to the floor in the splat. Changing its size does not move pieces already placed.</p>
+          <p className="note">{ground.width.toFixed(2)} × {ground.depth.toFixed(2)} m. Size does not move pieces.</p>
           <div className="grid2">
             <NumberField label="Width (m)" testId="ground-width" digits={2} step={0.1} min={2} max={40} value={ground.width} onChange={(width) => actions.setGround({ width })} />
             <NumberField label="Depth (m)" testId="ground-depth" digits={2} step={0.1} min={1} max={30} value={ground.depth} onChange={(depth) => actions.setGround({ depth })} />
@@ -193,15 +261,13 @@ export function Sidebar() {
             <NumberField label="Pitch (°)" testId="ground-pitch" step={0.1} min={-12} max={12} value={ground.pitchDeg} onChange={(pitchDeg) => actions.setGround({ pitchDeg })} />
             <NumberField label="Roll (°)" testId="ground-roll" step={0.1} min={-12} max={12} value={ground.rollDeg} onChange={(rollDeg) => actions.setGround({ rollDeg })} />
           </div>
-          <label className="check">
-            <input data-testid="guide-ground" type="checkbox" checked={showGround} onChange={(e) => actions.setGuide('ground', e.target.checked)} />
-            Show reference ground · {ground.width.toFixed(2)} × {ground.depth.toFixed(2)} m
-          </label>
         </div>
+        )}
 
+        {planePanel === 'floor' && (
         <div className="plane-group" data-testid="plane-group-floor">
           <h3>New floor</h3>
-          <p className="note">Positive left, right, and front grow this floor past the reference. Negative pulls that edge in. Tiles sit only here. Height and pitch carry pieces with the floor. Size changes leave them where they are.</p>
+          <p className="note">Left, right, and front grow past the reference. Height and pitch carry pieces.</p>
           <div className="grid3">
             <NumberField label="Left (m)" testId="floor-left" digits={2} step={0.05} min={-20} max={20} value={floor.left} onChange={(left) => actions.setFloor({ left })} />
             <NumberField label="Right (m)" testId="floor-right" digits={2} step={0.05} min={-20} max={20} value={floor.right} onChange={(right) => actions.setFloor({ right })} />
@@ -211,12 +277,8 @@ export function Sidebar() {
             <NumberField label="Height (m)" testId="floor-height" digits={2} step={0.01} min={-1.5} max={1.5} value={floor.height} onChange={(height) => actions.setFloor({ height })} />
             <NumberField label="Floor pitch (°)" testId="floor-pitch" step={0.1} min={-12} max={12} value={floor.pitchDeg} onChange={(pitchDeg) => actions.setFloor({ pitchDeg })} />
           </div>
-          <label className="check">
-            <input data-testid="show-floor" type="checkbox" checked={showFloor} onChange={(e) => actions.setShowFloor(e.target.checked)} />
-            Show new floor
-          </label>
           <NumberField
-            label="Grass mask height (m)"
+            label="Mask height (m)"
             testId="clip-height"
             digits={2}
             step={0.05}
@@ -225,10 +287,9 @@ export function Sidebar() {
             value={floor.clipHeight}
             onChange={(clipHeight) => actions.setFloor({ clipHeight })}
           />
-          <p className="note">Hides splat points above the tiles, the front strip, and the left zone, and anything under those footprints. It does not draw on furniture, cabinets, lights, fans, or models.</p>
           <p className="note" data-testid="floor-size">
-            New floor {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m, {floor.height.toFixed(2)} m above the reference back edge.
-            {floorOutlineEdited ? ' Tiles follow the dragged outline.' : ' Tiles fill this rectangle until a node is dragged.'}
+            {newFloor.width.toFixed(2)} × {newFloor.depth.toFixed(2)} m · {floor.height.toFixed(2)} m
+            {floorOutlineEdited ? ' · outline' : ''}
           </p>
           <div className="row">
             {floorHandles ? (
@@ -254,13 +315,14 @@ export function Sidebar() {
               </button>
             )}
           </div>
-          <p className="note">Add floor nodes puts a handle on each corner. Drag a handle in the floor plane and the tiles fill that shape. Click a handle, then Delete node, to remove it. A shape keeps at least three nodes. Done hides the handles and keeps the outline.</p>
+          <p className="note">Drag handles in the floor. Delete node keeps at least three. Done hides them.</p>
+        </div>
+        )}
+
+        {planePanel === 'strip' && (
+        <div className="plane-group" data-testid="plane-group-strip">
           <h3>Front strip</h3>
-          <p className="note">Along the near edge, opposite the wall. It starts at half the floor width and 30 cm past the tiles. The corner you set is the far right, furthest from the wall. Width grows to the left from there. Depth grows toward the wall. Grass, fake turf, river cobble, crushed granite, or an upload, separate from the tile package.</p>
-          <label className="check">
-            <input data-testid="show-strip" type="checkbox" checked={showStrip} onChange={(e) => actions.setShowStrip(e.target.checked)} />
-            Show front strip
-          </label>
+          <p className="note">Far-right corner. Width grows left. Depth grows toward the wall.</p>
           <div className="grid2">
             <NumberField label="Far right corner (m)" testId="strip-x" digits={2} step={0.05} min={-30} max={50} value={strip.rightX} onChange={(x) => actions.setFrontZone({ x })} />
             <NumberField label="Corner from wall (m)" testId="strip-z" digits={2} step={0.05} min={-5} max={40} value={strip.outerZ} onChange={(z) => actions.setFrontZone({ z })} />
@@ -289,12 +351,13 @@ export function Sidebar() {
               }}
             />
           </label>
+        </div>
+        )}
+
+        {planePanel === 'side' && (
+        <div className="plane-group" data-testid="plane-group-side">
           <h3>Left zone</h3>
-          <p className="note">Its own shape under the tiles, separate from the tile handles. Drag its nodes to reshape it. Click a handle, then Delete node, to remove it. Done hides the handles and keeps the shape. Grass, fake turf, river cobble, crushed granite, or an upload, same choices as the strip.</p>
-          <label className="check">
-            <input data-testid="show-side" type="checkbox" checked={showSide} onChange={(e) => actions.setShowSide(e.target.checked)} />
-            Show left zone
-          </label>
+          <p className="note">Drag its own handles. It stays under the tiles.</p>
           <div className="row">
             {sideZone.handles ? (
               <>
@@ -340,19 +403,19 @@ export function Sidebar() {
             />
           </label>
         </div>
+        )}
 
+        {planePanel === 'wall' && (
         <div className="plane-group" data-testid="plane-group-wall">
           <h3>Wall</h3>
-          <p className="note">The house wall spans the reference width and rises to the ceiling height at the wall.</p>
-          <label className="check">
-            <input data-testid="guide-wall" type="checkbox" checked={showWall} onChange={(e) => actions.setGuide('wall', e.target.checked)} />
-            Show wall
-          </label>
+          <p className="note">House wall, across the reference width, up to the ceiling.</p>
         </div>
+        )}
 
+        {planePanel === 'ceiling' && (
         <div className="plane-group" data-testid="plane-group-ceiling">
           <h3>Ceiling</h3>
-          <p className="note">Width and depth belong to the ceiling. Changing its size does not move pieces. Fans and lights follow its height and slope. Changing the floor does not resize it.</p>
+          <p className="note">Its own size. Fans and lights follow height and slope.</p>
           <div className="grid2">
             <NumberField label="Width (m)" testId="roof-width" digits={2} step={0.1} min={1} max={40} value={roof.width} onChange={(width) => actions.setRoof({ width })} />
             <NumberField label="Depth (m)" testId="roof-depth" digits={2} step={0.1} min={1} max={30} value={roof.depth} onChange={(depth) => actions.setRoof({ depth })} />
@@ -362,25 +425,20 @@ export function Sidebar() {
             <NumberField label="Slope (°)" testId="roof-slope" step={0.1} min={-10} max={30} value={roof.slopeDeg} onChange={(slopeDeg) => actions.setRoof({ slopeDeg })} />
           </div>
           <p className="note" data-testid="ceiling-size">
-            Ceiling {roof.width.toFixed(2)} × {roof.depth.toFixed(2)} m. {roof.wallHeight.toFixed(2)} m at the wall and {outerSoffit.toFixed(2)} m at the outer edge.
+            {roof.width.toFixed(2)} × {roof.depth.toFixed(2)} m · wall {roof.wallHeight.toFixed(2)} m · outer {outerSoffit.toFixed(2)} m
           </p>
-          <label className="check">
-            <input data-testid="guide-roof" type="checkbox" checked={showRoof} onChange={(e) => actions.setGuide('roof', e.target.checked)} />
-            Show ceiling · {roof.slopeDeg.toFixed(1)}°
-          </label>
         </div>
+        )}
 
         <button type="button" className="ghost" data-testid="reset-planes" onClick={() => actions.resetPlanes()}>
           Reset planes
         </button>
-        <label className="check">
-          <input data-testid="show-grid" type="checkbox" checked={showGrid} onChange={(e) => actions.setGrid(e.target.checked)} />
-          1 m grid
-        </label>
       </section>
+      )}
 
+      {tab === 'tiles' && (
       <section>
-        <h2>Floor tiles</h2>
+        <h2>Tiles</h2>
         <p className="note" data-testid="tile-packages">
           {tilePackagesReady ? `${tilePackages.length} packages from public/textures/tiles` : 'Loading tile packages…'}
         </p>
@@ -484,13 +542,14 @@ export function Sidebar() {
           </label>
         </div>
         <NumberField label="Height (mm)" testId="tile-height" step={0.5} min={0} max={20} value={tileHeightMm} onChange={(mm) => actions.setTileHeight(mm)} />
-        <p className="note">
-          Grout stays in the gap. One photo is a color swatch. Several files named Color, Normal, Roughness, Metallic, AO, and Displacement become one tile. From Lightbeans, enable Corona in the download popup. PNG, JPEG, and WebP. Images stay in this session.
-        </p>
+        <p className="note">Grout is the gap. Named Color, Normal, Roughness, Metallic, AO, and Displacement files make one tile.</p>
       </section>
+      )}
 
+      {tab === 'pieces' && (
+      <>
       <section>
-        <h2>Furniture</h2>
+        <h2>Pieces</h2>
         <div className="grid2">
           <label className="field">
             Cabinet color
@@ -502,7 +561,7 @@ export function Sidebar() {
           </label>
         </div>
         <p className="note" data-testid="cabinet-snap">
-          One cabinet color and one countertop color. Cabinets snap every 0.2 m so 60 cm and 80 cm units meet. They stay level, and the whole run shares one height: the highest floor point under any of them.
+          Cabinets snap every 0.2 m and share one level height.
         </p>
         <div className="catalog">
           {CATALOG.map((type) => (
@@ -540,7 +599,7 @@ export function Sidebar() {
           }}
         />
         <p className="note" data-testid="transform-tool">
-          Move and rotate are one tool. Arrows slide the piece and the ring turns it.
+          Select, then drag. Move and rotate are one gizmo.
         </p>
         <label className="check">
           <input type="checkbox" checked={snap} onChange={(e) => actions.setSnap(e.target.checked)} />
@@ -554,7 +613,7 @@ export function Sidebar() {
             <option value={0.5}>0.50 m</option>
           </select>
         </label>
-        <p className="note">Click a piece to select it, then drag it or use the gizmo. A click on an unselected piece only selects it, and dragging the view over it does not move it. Floor pieces ride the new floor’s height and pitch. A floor model can stay level on the low side of the slope. Changing the size of the floor, the reference, or the ceiling leaves them where they are. Fans and lights follow the ceiling height and slope. A fan stays plumb. A ceiling light sits flush on the slope. Cabinets stay level with each other.</p>
+        <p className="note">A floor model can stay level. Fans hang plumb. Downlights follow the ceiling.</p>
       </section>
 
       <section>
@@ -584,7 +643,11 @@ export function Sidebar() {
           </button>
         )}
       </section>
+      </>
+      )}
 
+      {tab === 'view' && (
+      <>
       <section>
         <h2>Layouts</h2>
         <div className="presets">
@@ -646,7 +709,7 @@ export function Sidebar() {
           <input type="range" min={6} max={18} step={0.25} value={hour} onChange={(e) => actions.setHour(Number(e.target.value))} />
         </label>
         <p className="note">
-          Sun elevation {sun.elevDeg.toFixed(0)}°, azimuth {sun.azDeg.toFixed(0)}° (0° is from the yard). The ceiling rises {roof.slopeDeg.toFixed(1)}° toward +Z, about {rise.toFixed(2)} m over {roof.depth.toFixed(1)} m.
+          Sun {sun.elevDeg.toFixed(0)}° up, {sun.azDeg.toFixed(0)}° from the yard. Ceiling rise {rise.toFixed(2)} m.
         </p>
         <div className="row">
           <button type="button" className={view === 'orbit' ? 'on' : ''} onClick={() => actions.setView('orbit')}>
@@ -659,8 +722,10 @@ export function Sidebar() {
             Top
           </button>
         </div>
-        <p className="note">Walk keeps the eye 1.7 m above the new floor, including its height and pitch. WASD or arrow keys. Click the view to look around.</p>
+        <p className="note">Walk is 1.7 m above the floor. WASD, click to look.</p>
       </section>
+      </>
+      )}
 
       {status && (
         <section>
