@@ -3,28 +3,54 @@ import * as THREE from 'three'
 import { sheetLength } from '../planes'
 import { usePlanner } from '../store'
 
-export function GuideFill({ width, height, fill, edge, opacity }: { width: number; height: number; fill: string; edge: string; opacity: number }) {
+export function GuideFill({
+  width,
+  height,
+  fill,
+  edge,
+  opacity,
+  behind = false,
+}: {
+  width: number
+  height: number
+  fill: string
+  edge: string
+  opacity: number
+  /** Draw just behind coplanar cabinet backs so the wall face does not cut them. */
+  behind?: boolean
+}) {
+  const lineZ = behind ? -0.004 : 0.01
   const outline = useMemo(() => {
     const hw = width / 2
     const hh = height / 2
     const geometry = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(-hw, -hh, 0.01),
-      new THREE.Vector3(hw, -hh, 0.01),
-      new THREE.Vector3(hw, hh, 0.01),
-      new THREE.Vector3(-hw, hh, 0.01),
-      new THREE.Vector3(-hw, -hh, 0.01),
+      new THREE.Vector3(-hw, -hh, lineZ),
+      new THREE.Vector3(hw, -hh, lineZ),
+      new THREE.Vector3(hw, hh, lineZ),
+      new THREE.Vector3(-hw, hh, lineZ),
+      new THREE.Vector3(-hw, -hh, lineZ),
     ])
     const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: edge, toneMapped: false }))
     line.renderOrder = 4
     line.raycast = () => {}
     return line
-  }, [width, height, edge])
+  }, [width, height, edge, lineZ])
 
   return (
     <group>
       <mesh raycast={() => null} renderOrder={2}>
         <planeGeometry args={[width, height]} />
-        <meshBasicMaterial color={fill} transparent opacity={opacity} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />
+        <meshBasicMaterial
+          color={fill}
+          transparent
+          opacity={opacity}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          toneMapped={false}
+          polygonOffset={behind}
+          polygonOffsetFactor={behind ? 4 : 0}
+          polygonOffsetUnits={behind ? 4 : 0}
+        />
       </mesh>
       <primitive object={outline} />
     </group>
@@ -39,7 +65,7 @@ export function SnapPlanes() {
   const ground = usePlanner((s) => s.ground)
   const roof = usePlanner((s) => s.roof)
   const slope = (roof.slopeDeg * Math.PI) / 180
-  const sheet = sheetLength(ground.depth, roof)
+  const sheet = sheetLength(roof.depth, roof)
   const pitch = (ground.pitchDeg * Math.PI) / 180
   const roll = (ground.rollDeg * Math.PI) / 180
 
@@ -53,14 +79,14 @@ export function SnapPlanes() {
         </group>
       )}
       {showWall && (
-        <group name="WallGuide" position={[ground.width / 2, roof.wallHeight / 2, 0.04]}>
-          <GuideFill width={ground.width} height={roof.wallHeight} fill="#2f74d0" edge="#123a78" opacity={0.35} />
+        <group name="WallGuide" position={[ground.width / 2, roof.wallHeight / 2, 0]} userData={{ faceZ: 0 }}>
+          <GuideFill width={ground.width} height={roof.wallHeight} fill="#2f74d0" edge="#123a78" opacity={0.35} behind />
         </group>
       )}
       {showRoof && (
-        <group name="CeilingGuide" position={[ground.width / 2, roof.wallHeight, 0]} rotation={[-slope, 0, 0]}>
+        <group name="CeilingGuide" position={[ground.width / 2, roof.wallHeight, 0]} rotation={[-slope, 0, 0]} userData={{ width: roof.width, depth: roof.depth }}>
           <group position={[0, 0.02, sheet / 2]} rotation={[Math.PI / 2, 0, 0]}>
-            <GuideFill width={ground.width} height={sheet} fill="#e39b2d" edge="#8a4e08" opacity={0.32} />
+            <GuideFill width={roof.width} height={sheet} fill="#e39b2d" edge="#8a4e08" opacity={0.32} />
           </group>
         </group>
       )}

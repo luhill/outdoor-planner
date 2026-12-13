@@ -1,3 +1,4 @@
+import { libraryModelUrlOrNull } from './libraryModels'
 import type { LayoutFile, SavedItem, SnapPlaneId } from './types'
 
 /** Suggested layouts for the 16.7 m × 5 m entertaining area. Metres, degrees. */
@@ -60,13 +61,17 @@ const TYPES = new Set([
   'firepit',
   'cabinet',
   'cabinet60',
+  'cabinet60open',
   'cabinet80',
+  'cabinet80open',
+  'corner',
   'wine',
   'gas',
   'kamado',
   'sink',
   'fan',
   'light',
+  'side',
   'custom',
 ])
 
@@ -84,7 +89,33 @@ function coerceItem(entry: unknown, index: number): SavedItem {
   const modelName = typeof e.modelName === 'string' ? e.modelName : undefined
   const y = e.y === undefined || e.y === null ? undefined : num(e.y, `item ${index + 1} y`)
   const plane = e.plane === 'ground' || e.plane === 'wall' || e.plane === 'roof' ? (e.plane as SnapPlaneId) : undefined
-  return { type: type as SavedItem['type'], x, y, z, rotationDeg, plane, modelName }
+  const scale = e.scale === undefined || e.scale === null ? undefined : num(e.scale, `item ${index + 1} scale`)
+  const modelUrl = libraryModelUrlOrNull(e.modelUrl)
+  const level = e.level === true ? true : undefined
+  const footprint = coerceFootprint(e.footprint, index)
+  return {
+    type: type as SavedItem['type'],
+    x,
+    y,
+    z,
+    rotationDeg,
+    plane,
+    modelName,
+    ...(modelUrl ? { modelUrl } : {}),
+    ...(scale != null ? { scale } : {}),
+    ...(level ? { level } : {}),
+    ...(footprint ? { footprint } : {}),
+  }
+}
+
+function coerceFootprint(value: unknown, index: number) {
+  if (value == null) return undefined
+  if (!value || typeof value !== 'object') throw new Error(`Item ${index + 1} footprint is not an object`)
+  const e = value as Record<string, unknown>
+  const width = num(e.width, `item ${index + 1} footprint width`)
+  const depth = num(e.depth, `item ${index + 1} footprint depth`)
+  if (width < 0.01 || depth < 0.01) return undefined
+  return { width, depth }
 }
 
 function num(value: unknown, label: string) {
